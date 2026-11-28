@@ -147,7 +147,7 @@ Next:
    one instant, a fire seen by satellite inside its perimeter, a forecast peak
    with how far to trust it.
 
-It depends on pydantic, PyYAML and `rainfall-thresholds` 0.5. The other
+It depends on pydantic, PyYAML, `rainfall-thresholds` 0.5 and `fwi-chain` 1.3. The other
 libraries come in, pinned, with the first join that uses their types; those
 released on 28 November 2026 are dpc-radar 0.6, ispra-idrogeo 0.15,
 fwi-chain 1.2, effis-client 0.3, firms-client 0.10, glofas-ewds 0.3,

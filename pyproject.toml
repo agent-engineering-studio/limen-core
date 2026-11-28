@@ -1,6 +1,6 @@
 [project]
 name = "limen-core"
-version = "0.2.0"
+version = "0.3.0"
 description = "The joins of Limen: what rain, landslides, fires, floods and earthquakes mean together, as pure functions over the open-data libraries"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,6 +24,7 @@ dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "rainfall-thresholds~=0.5.0",
+    "fwi-chain~=1.3",
 ]
 
 [project.urls]

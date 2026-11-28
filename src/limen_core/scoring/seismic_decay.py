@@ -21,19 +21,30 @@ engine the per-event PGA, the engine only does the decay + sigmoid.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable
 from datetime import datetime
 
+from limen_core import seismic as _s
 from limen_core.models.risk import SeismicHistoryEvent
 from limen_core.scoring.regional_thresholds import SeismicBlock
 
+# The computations are those of :mod:`limen_core.seismic`; this module keeps
+# Limen's names and its configuration blocks.
 
-def _sigmoid(z: float) -> float:
-    if z >= 0:
-        return 1.0 / (1.0 + math.exp(-z))
-    ez = math.exp(z)
-    return ez / (1.0 + ez)
+
+def _params(block: SeismicBlock) -> _s.SeismicParams:
+    return _s.SeismicParams(
+        tau_days=block.tau_days,
+        min_magnitude=block.min_magnitude,
+        lookback_days=block.lookback_days,
+        pga_threshold_g=block.pga_threshold_g,
+        pga_scale_g=block.pga_scale_g,
+        pga_min_g=block.pga_min_g,
+    )
+
+
+def _shakings(events: Iterable[SeismicHistoryEvent]) -> list[_s.Shaking]:
+    return [_s.Shaking(ev.origin_time, ev.magnitude, ev.pga_g) for ev in events]
 
 
 def pga_local(
@@ -43,21 +54,7 @@ def pga_local(
     seismic: SeismicBlock,
 ) -> float:
     """Return the decayed local PGA in g (0 if no qualifying event)."""
-    tau_days = seismic.tau_days
-    if tau_days <= 0:
-        raise ValueError(f"tau_days must be > 0, got {tau_days}")
-
-    max_pga = 0.0
-    for ev in events:
-        if ev.magnitude < seismic.min_magnitude:
-            continue
-        dt_days = (as_of - ev.origin_time).total_seconds() / 86_400.0
-        if dt_days < 0 or dt_days > seismic.lookback_days:
-            continue
-        decayed = ev.pga_g * math.exp(-dt_days / tau_days)
-        if decayed > max_pga:
-            max_pga = decayed
-    return max_pga
+    return _s.decayed_pga(_shakings(events), as_of=as_of, params=_params(seismic))
 
 
 def seismic_factor(
@@ -65,20 +62,8 @@ def seismic_factor(
     *,
     seismic: SeismicBlock,
 ) -> float:
-    """Sigmoid-transform a local PGA (in g) into a 0..1 factor.
-
-    Zero sotto ``pga_min_g`` e da lì sale con continuità (#284): la sigmoide
-    nuda valeva già 0,27 per una PGA infinitesima, e ogni cella sfiorata da
-    un terremoto prendeva un gradino di punteggio per tutta la settimana. Si
-    toglie il valore della sigmoide al bordo e si riscala, così il fattore
-    parte da 0 su ``pga_min_g`` e arriva a 1 come prima.
-    """
-    if pga < seismic.pga_min_g:
-        return 0.0
-    z = (pga - seismic.pga_threshold_g) / seismic.pga_scale_g
-    z_min = (seismic.pga_min_g - seismic.pga_threshold_g) / seismic.pga_scale_g
-    base = _sigmoid(z_min)
-    return max(0.0, (_sigmoid(z) - base) / (1.0 - base))
+    """A local PGA in g as a factor from 0 to 1, starting from 0 at ``pga_min_g`` (#284)."""
+    return _s.seismic_factor(pga, params=_params(seismic))
 
 
 def riduzione_soglia_pioggia(
@@ -89,24 +74,21 @@ def riduzione_soglia_pioggia(
 ) -> float:
     """Di quanto scende la soglia di pioggia della cella, in ``[0, riduzione_max]`` (#441).
 
-    Conta lo scuotimento di ogni evento, non quello decaduto con ``tau_days``:
-    il versante resta indebolito per mesi, non per due giorni. Il recupero è
-    ``exp(−Δt / memoria_giorni)``. 0 senza blocco ``soglia_pioggia``.
+    0 senza blocco ``soglia_pioggia``.
     """
     soglia = seismic.soglia_pioggia
-    if soglia is None:
-        return 0.0
-    massimo = 0.0
-    for ev in events:
-        if ev.magnitude < seismic.min_magnitude:
-            continue
-        dt_days = (as_of - ev.origin_time).total_seconds() / 86_400.0
-        if dt_days < 0 or dt_days > soglia.lookback_giorni:
-            continue
-        recupero = math.exp(-dt_days / soglia.memoria_giorni)
-        peso = seismic_factor(ev.pga_g, seismic=seismic) * recupero
-        massimo = max(massimo, peso)
-    return soglia.riduzione_max * massimo
+    memory = (
+        None
+        if soglia is None
+        else _s.ThresholdMemory(
+            max_reduction=soglia.riduzione_max,
+            memory_days=soglia.memoria_giorni,
+            lookback_days=soglia.lookback_giorni,
+        )
+    )
+    return _s.rain_threshold_reduction(
+        _shakings(events), as_of=as_of, params=_params(seismic), memory=memory
+    )
 
 
 def compute_seismic(
@@ -116,5 +98,4 @@ def compute_seismic(
     seismic: SeismicBlock,
 ) -> tuple[float, float]:
     """Convenience: returns ``(pga_local_g, seismic_factor)``."""
-    pga = pga_local(events, as_of=as_of, seismic=seismic)
-    return pga, seismic_factor(pga, seismic=seismic)
+    return _s.seismic(_shakings(events), as_of=as_of, params=_params(seismic))
