@@ -34,6 +34,7 @@ functions and checked number by number against the code they come from.
 | `limen_core.wildfire` | what the satellite saw inside a burnt perimeter around its day: power, and power per hectare; when each cell last burnt and how hard (`latest_fire`) | the detections of `firms-client` with the perimeters of `effis-client`; the density feeds `post_fire` |
 | `limen_core.flood` | a forecast river peak with how far to trust it, when the fluvial branch should not speak alone, and whether a place was seen flooded, dry or not seen | the credibility and trust of `glofas-ewds`, the water over a place of `copernicus-ems` |
 | `limen_core.agreement` | how far two measures of the same thing are from each other | the index of `fwi-chain` with the official ones of `effis-client` and `glofas-ewds` |
+| `limen_core.verification` | how good a warning was: AUC, hit rate and false alarms, TSS, CSI, Brier, lead time, and whether an event was warned ahead of the background of its place | any score against any set of events |
 
 ```python
 from datetime import UTC, datetime
@@ -141,8 +142,8 @@ by side, and where a moved module and a rewritten one say the same thing
 ## Where it stands
 
 Done: the engines (`models`, `scoring`, `cascades`), the joins `landslide`,
-`wildfire`, `flood`, `seismic`, `post_fire`, `agreement`, and `cases` with
-the measure of ground motion before a landslide.
+`wildfire`, `flood`, `seismic`, `post_fire`, `agreement`, `cases` with
+the measure of ground motion before a landslide, and `verification`.
 
 Next:
 

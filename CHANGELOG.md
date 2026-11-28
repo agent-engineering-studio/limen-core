@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-28
+
+### Added
+
+- `verification`: the measures Limen kept a copy of in each backtest and
+  measure, once, in plain Python (no numpy, no scikit-learn).
+  - Separation: `auc` (Mann-Whitney, ties half; `None`, NaN and infinite
+    scores left out), `auc_of` (scores and labels), `paired_auc` (each case
+    against its own controls), `stratified_auc` (weighted by the pairs of each
+    stratum).
+  - `Contingency` at a threshold, with `hit_rate`, `false_alarm_ratio`,
+    `specificity`, `tss` and `csi`; `threshold_for_recall`; `quantile`
+    (linear, numpy's default).
+  - Calibration: `brier`, `reliability_bins`.
+  - Lead time: `mean_lead_hours`; `event_outcome` and
+    `lead_above_background`, the rules of Limen's daily check of the events
+    (ahead, same time, missed, not verifiable, judged against the background
+    class of the place), on a typed `EventRecord` with reason codes in place
+    of Limen's Italian sentences.
+  - Checked against a frozen copy of Limen's functions on 300 seeded inputs
+    each, and 2,000 for the event outcome. One deliberate difference: a rate
+    with an empty denominator is `None`, where Limen wrote 0.0.
+
 ## [0.5.0] - 2026-11-28
 
 ### Added

@@ -17,6 +17,7 @@ nav = [
     { "After a fire" = "api/post_fire.md" },
     { "Two measures side by side" = "api/agreement.md" },
     { "Cases and controls" = "api/cases.md" },
+    { "How good a warning was" = "api/verification.md" },
   ] },
   { "The engines" = [
     { "Calibration" = "api/calibration.md" },
