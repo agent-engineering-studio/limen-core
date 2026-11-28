@@ -112,6 +112,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--z", type=float, default=2.0)
     parser.add_argument("--seed", type=int, default=20261128)
     parser.add_argument("--out", type=Path, help="write every row here, as CSV")
+    parser.add_argument(
+        "--exclude",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="more landslides to keep controls away from: JSON lists of {lon, lat} or of "
+        "[lon, lat], or GeoJSON FeatureCollections of points (every IFFI point, dated or not)",
+    )
     args = parser.parse_args(argv)
 
     rows = (
@@ -131,9 +139,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         day = instant_utc(r).date()
         if FIRST < day <= LAST and r.get("interval_days") == 1:
             cases.append((cell, day))
+    for path in args.exclude:
+        for lon, lat in _points(json.loads(path.read_text(encoding="utf-8"))):
+            x, y = to_laea.transform(lon, lat)
+            every.append(cell_at(x, y))
     near = set().union(*(around(c) for c in every)) if every else set()
     print(
-        f"{len(rows)} dated landslides read, {len(cases)} cases in the EGMS window", file=sys.stderr
+        f"{len(rows)} dated landslides read, {len(cases)} cases in the EGMS window, "
+        f"{len(every)} places kept away from controls",
+        file=sys.stderr,
     )
 
     out: list[dict[str, Any]] = []
@@ -184,6 +198,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             auc = "n/a" if s.auc is None else f"{s.auc:.3f}"
             print(f"  AUC {auc}  {s.score}  ({s.cases} cases, {s.controls} controls)")
     return 0
+
+
+def _points(data: Any) -> list[tuple[float, float]]:
+    """The points of a JSON list ({lon, lat} or [lon, lat]) or of a GeoJSON FeatureCollection."""
+    if isinstance(data, dict) and data.get("type") == "FeatureCollection":
+        return [
+            (float(f["geometry"]["coordinates"][0]), float(f["geometry"]["coordinates"][1]))
+            for f in data.get("features") or []
+            if (f.get("geometry") or {}).get("type") == "Point"
+        ]
+    out: list[tuple[float, float]] = []
+    for item in data:
+        if isinstance(item, dict):
+            if item.get("lon") is not None and item.get("lat") is not None:
+                out.append((float(item["lon"]), float(item["lat"])))
+        else:
+            out.append((float(item[0]), float(item[1])))
+    return out
 
 
 def _as_motion(r: dict[str, Any]) -> MotionBefore:
