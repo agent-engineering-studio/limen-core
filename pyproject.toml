@@ -1,0 +1,70 @@
+[project]
+name = "limen-core"
+version = "0.1.0"
+description = "The joins of Limen: what rain, landslides, fires, floods and earthquakes mean together, as pure functions over the open-data libraries"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Giuseppe Zileni", email = "giuseppe.zileni@gmail.com" },
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+# Nothing yet: the first modules take plain numbers. A module that needs the
+# types of a library brings it in as an extra, pinned, when it arrives.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/agent-engineering-studio/limen-core"
+Issues = "https://github.com/agent-engineering-studio/limen-core/issues"
+Changelog = "https://github.com/agent-engineering-studio/limen-core/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "ARG", "PTH", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG", "B018"]
+# Limen's own code, frozen as it is: its names and its Italian stay.
+"tests/limen_reference.py" = ["N", "RUF", "E501"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.coverage.run]
+source = ["limen_core"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true

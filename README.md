@@ -1,0 +1,126 @@
+# limen-core
+
+**limen-core** holds the joins of [Limen](https://github.com/agent-engineering-studio/limen),
+an open early-warning system for landslides, floods and wildfires in Italy.
+
+Each open-data library of the project reads one source and stops there:
+`dpc-radar` the rain radar, `ispra-idrogeo` the landslide inventory,
+`firms-client` the fires seen from satellite, and so on. None of them imports
+another. What two sources say *together* is a join, and it lives here: a burn
+seen by satellite inside a mapped perimeter, an earthquake and the rain that
+follows it, an index we compute next to the official one.
+
+```mermaid
+flowchart LR
+    L1["dpc-radar · rainfall-thresholds<br/>ispra-idrogeo · egms-client"] --> C
+    L2["firms-client · effis-client<br/>fwi-chain"] --> C
+    L3["glofas-ewds · copernicus-ems<br/>ingv-shakemap"] --> C
+    C["limen-core<br/>the joins, pure functions"] --> A["Limen<br/>database · jobs · API · map"]
+```
+
+It is **alpha**: the first three modules are in, checked number by number
+against the code they come from. The rest of Limen's logic follows, one module
+at a time.
+
+## What is in it
+
+| Module | What it answers | It joins |
+|---|---|---|
+| `limen_core.seismic` | how long a slope stays shaken, and how much less rain it takes after an earthquake | the shaking of `ingv-shakemap` with the thresholds of `rainfall-thresholds` |
+| `limen_core.post_fire` | for how long, and how much, a burnt slope is more ready to fail | the fire power of `firms-client` with the perimeters of `effis-client` |
+| `limen_core.agreement` | how far two measures of the same thing are from each other | the index of `fwi-chain` with the official ones of `effis-client` and `glofas-ewds` |
+
+```python
+from datetime import UTC, datetime
+
+from limen_core.post_fire import PostFireParams, frp_density, frp_severity, post_fire_factor
+from limen_core.seismic import SeismicParams, Shaking, ThresholdMemory, rain_threshold_reduction
+
+# An earthquake a month ago: the ground is still, the slope is not as it was.
+params = SeismicParams(
+    tau_days=2,
+    min_magnitude=4,
+    lookback_days=7,
+    pga_threshold_g=0.1,
+    pga_scale_g=0.03,
+    pga_min_g=0.02,
+)
+memory = ThresholdMemory(max_reduction=0.3, memory_days=90, lookback_days=365)
+quake = Shaking(datetime(2026, 10, 29, 12, tzinfo=UTC), magnitude=5.5, pga_g=0.2)
+lower = rain_threshold_reduction(
+    [quake], as_of=datetime(2026, 11, 28, 12, tzinfo=UTC), params=params, memory=memory
+)
+# 0.21: the rain threshold of this place is 21 % lower today.
+
+# A burn of 100 hectares where the satellite read 150 MW, six months ago.
+fire = PostFireParams(
+    peak_months=6,
+    curve_denominator=72,
+    window_months_max=24,
+    severity_floor=0.4,
+    frp_floor_mw_per_ha=0.2,
+    frp_saturation_mw_per_ha=2.2,
+)
+severity = frp_severity(frp_density(150.0, 100.0), params=fire)  # 0.65
+post_fire_factor(6.0, params=fire, severity=severity)  # 0.79
+```
+
+The numbers in the examples are made up to show the calls: they are not a
+calibration.
+
+## The rules
+
+- **Pure functions.** No database, no network, no clock: the time is always an
+  argument. Whatever needs I/O stays in Limen.
+- **Calibration is a parameter.** No threshold, weight or time constant has a
+  default here unless it switches something off. The values belong to whoever
+  measured them, and Limen keeps them in its configuration.
+- **Not measured is not zero.** `None` stays `None`: a burnt perimeter with no
+  detection inside is not a weak fire.
+- **One direction.** limen-core may use the libraries; no library imports
+  limen-core, and limen-core never imports Limen. A test checks the last one.
+- **Checked against the code it replaces.** Every function that comes from
+  Limen has a test that compares it, on hundreds of seeded inputs, with Limen's
+  own code frozen in `tests/limen_reference.py`.
+- **Nothing here is an alert.** These are factors and measures. The official
+  warning is the criticality bulletin of the Civil Protection Department.
+
+## Conventions shared with the libraries
+
+- **The instant of a dated landslide.** With a time: that time, read as
+  Europe/Rome. With no time: the next local midnight in Europe/Rome after its
+  day; an interval gives the end of its last day. `ispra-idrogeo` computes it
+  (`dated.instant_utc`).
+- **Records.** Landslides and assessments travel between packages as
+  `opendata-record/v2`, the schema `egms-client` publishes.
+
+## Where it stands
+
+Done: `seismic`, `post_fire`, `agreement`.
+
+Next, in the order Limen needs them:
+
+1. the landslide join: hourly rain (a `RainSource`), a threshold, the
+   earthquake and the fire as modifiers of it, for one place and one instant;
+2. the wildfire join: a computed index next to the official one by place and
+   day, and the fire seen by satellite inside its perimeter;
+3. the flood join: the forecast peak with how far to trust it;
+4. the scoring engines and the cascades, with their calibration schema.
+
+The versions of the libraries it will pin are those released on 28 November
+2026 or later: dpc-radar 0.6, ispra-idrogeo 0.14, rainfall-thresholds 0.4,
+fwi-chain 1.1, effis-client 0.2, firms-client 0.10, glofas-ewds 0.3,
+copernicus-ems 0.11, ingv-shakemap 0.3, egms-client 0.10. Today no module
+needs one: they take plain numbers. A library comes in as a pinned extra with
+the first module that uses its types.
+
+## Develop
+
+```bash
+make help    # the targets
+make check   # ruff, mypy --strict, pytest: the gate CI runs
+```
+
+## Licence
+
+Code: Apache-2.0.
