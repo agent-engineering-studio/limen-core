@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `limen_core.cases`: `cell_at`, `around`, `matched_controls` and
+  `compare_scores`, with `CellBox` and `Separation`. The rows of a measure:
+  cells with a landslide against cells without one, read as of the same days.
+- `tools/measure_motion_asof.py` and the dependency group `measure`: does the
+  ground motion of EGMS read before a dated landslide tell its cell from the
+  others? It needs the full L3 series of the tiles, and egms-client from its
+  branch `feat/motion-as-of` until that is released.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
