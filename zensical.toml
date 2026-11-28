@@ -1,0 +1,89 @@
+[project]
+site_name = "limen-core"
+site_description = "The joins of Limen: what rain, landslides, fires, floods and earthquakes mean together"
+site_url = "https://agentengineering.it/limen-core/"
+repo_url = "https://github.com/agent-engineering-studio/limen-core"
+repo_name = "agent-engineering-studio/limen-core"
+edit_uri = "edit/main/docs/"
+copyright = "Code Apache-2.0."
+
+nav = [
+  { "Home" = "index.md" },
+  { "The joins" = [
+    { "Landslides: rain and a threshold" = "api/landslide.md" },
+    { "Wildfires: the fire inside its perimeter" = "api/wildfire.md" },
+    { "Floods: a peak and how far to trust it" = "api/flood.md" },
+    { "After an earthquake" = "api/seismic.md" },
+    { "After a fire" = "api/post_fire.md" },
+    { "Two measures side by side" = "api/agreement.md" },
+    { "Cases and controls" = "api/cases.md" },
+  ] },
+  { "The engines" = [
+    { "Calibration" = "api/calibration.md" },
+    { "Scoring" = "api/scoring.md" },
+    { "Cascades" = "api/cascades.md" },
+    { "Models" = "api/models.md" },
+  ] },
+  { "Changelog" = "changelog.md" },
+  { "Contributing" = "contributing.md" },
+]
+
+# The README is written for GitHub: its relative links (LICENSE, CHANGELOG)
+# point at the repository, not at the site.
+[project.validation.links]
+not_found = "info"
+unrecognized_links = "info"
+anchors = "info"
+
+[project.theme]
+features = [
+  "navigation.sections",
+  "navigation.top",
+  "content.code.copy",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "blue grey"
+toggle.icon = "material/weather-night"
+toggle.name = "Dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "blue grey"
+toggle.icon = "material/weather-sunny"
+toggle.name = "Light mode"
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["src"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+show_root_heading = true
+show_source = false
+members_order = "source"
+separate_signature = true
+show_signature_annotations = true
+filters = ["!^_"]
+
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.md_in_html]
+[project.markdown_extensions.tables]
+
+[project.markdown_extensions.toc]
+permalink = true
+
+[project.markdown_extensions.pymdownx.highlight]
+[project.markdown_extensions.pymdownx.inlinehilite]
+
+[project.markdown_extensions.pymdownx.snippets]
+base_path = ["."]
+check_paths = true
+
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

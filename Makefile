@@ -1,4 +1,4 @@
-.PHONY: help check lint format typecheck test build
+.PHONY: help check lint format typecheck test build docs
 
 help:
 	@echo "make check      lint, types and tests: the gate CI runs"
@@ -7,6 +7,7 @@ help:
 	@echo "make typecheck  mypy --strict"
 	@echo "make test       pytest with coverage"
 	@echo "make build      the wheel and the sdist"
+	@echo "make docs       the site, llms.txt and the agent skill"
 
 check: lint typecheck test
 
@@ -26,3 +27,7 @@ test:
 
 build:
 	uv build
+
+docs:
+	uv run --group docs zensical build --clean --strict
+	uv run --group docs python tools/build_llms.py
