@@ -13,6 +13,14 @@ All notable changes to this project are documented here. The format follows
   `RainSource` that ended by the instant, the event against the threshold of
   the place lowered after an earthquake and scaled for radar rain. An hour
   that ends after the instant is never read.
+- `limen_core.wildfire`: `seen_inside`, `seen_inside_all`, `contains`,
+  `detection_of`, `perimeter_of`, with `Detection`, `Perimeter` and `FireSeen`.
+  The wildfire join: the fires FIRMS saw inside an EFFIS perimeter around its
+  day, their total power and the power per hectare, which `post_fire` turns
+  into a severity. Limen's rule (its `fire_events_repo` SQL): vegetation fires
+  with a power, within `window_days` of the fire's date, inside or on the edge.
+  Not measured stays `None`; two EFFIS layers are never mixed; no geometry
+  library (checked against shapely in the tests, which is a test dependency).
 
 ## [0.3.0] - 2026-11-28
 
