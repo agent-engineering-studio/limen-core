@@ -10,7 +10,9 @@ network.
   rain threshold is lowered after an earthquake;
 * :mod:`limen_core.post_fire`: for how long, and how much, a burnt slope is
   more ready to fail;
-* :mod:`limen_core.agreement`: two measures of the same thing, side by side.
+* :mod:`limen_core.agreement`: two measures of the same thing, side by side;
+* :mod:`limen_core.verification`: how good a warning was (separation,
+  contingency, calibration, lead time, the outcome of a warned event).
 """
 
 from importlib.metadata import version

@@ -1,0 +1,260 @@
+"""``limen_core.verification`` against Limen's own code.
+
+Limen's functions are frozen in ``tests/limen_reference_verification.py``.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import numpy as np
+import pytest
+
+from limen_core import verification as v
+from tests import limen_reference_verification as ref
+
+SEEDS = range(300)
+
+
+def _scores(rng: random.Random, n: int) -> list[float]:
+    # Rounded so that ties are common, as they are in real scores.
+    return [round(rng.random() * 3, 1) for _ in range(n)]
+
+
+# --------------------------------------------------------------------------- separation
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_auc_is_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    cases = _scores(rng, rng.randint(0, 30))
+    controls = _scores(rng, rng.randint(0, 60))
+    if rng.random() < 0.3:
+        cases.append(math.nan)
+        controls.append(math.inf)
+    ours = v.auc(cases, controls)
+    theirs = ref.cosismico_auc(cases, controls)
+    assert (ours is None) == (theirs is None)
+    if ours is not None:
+        assert ours == pytest.approx(theirs, abs=1e-12)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_auc_of_and_stratified_are_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    n = rng.randint(1, 120)
+    scores = _scores(rng, n)
+    labels = [rng.random() < 0.25 for _ in range(n)]
+    strata = [f"{rng.randint(0, 4)}:{rng.randint(0, 2)}" for _ in range(n)]
+    values, positive = np.array(scores), np.array(labels, dtype=bool)
+
+    ours = v.auc_of(scores, labels)
+    theirs = ref.misure_auc(values, positive)
+    assert (ours is None) == (theirs is None)
+    if ours is not None:
+        assert ours == pytest.approx(theirs, abs=1e-12)
+
+    s_ours, used = v.stratified_auc(scores, labels, strata)
+    s_theirs, used_theirs = ref.auc_stratificata(values, positive, np.array(strata))
+    assert used == used_theirs
+    assert (s_ours is None) == (s_theirs is None)
+    if s_ours is not None:
+        assert s_ours == pytest.approx(s_theirs, abs=1e-12)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_paired_auc_is_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    groups = [
+        (_scores(rng, rng.randint(0, 3)), _scores(rng, rng.randint(0, 6)))
+        for _ in range(rng.randint(0, 20))
+    ]
+    assert v.paired_auc(groups) == ref.auc_appaiata(groups)
+
+
+# --------------------------------------------------------------------------- contingency
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_contingency_is_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    n = rng.randint(0, 80)
+    labels = [rng.random() < 0.3 for _ in range(n)]
+    probs = [rng.random() for _ in range(n)]
+    threshold = rng.choice([0.0, 0.3, 0.5, 0.9, 1.1])
+    c = v.Contingency.at(labels, probs, threshold=threshold)
+
+    hit, far = ref.hit_rate_far(labels, probs, threshold=threshold)
+    skill, sens, spec = ref.tss(labels, probs, threshold=threshold)
+    # Limen writes 0.0 where the denominator is empty; here it is None.
+    assert (c.hit_rate or 0.0) == pytest.approx(hit)
+    assert (c.false_alarm_ratio or 0.0) == pytest.approx(far)
+    assert (c.specificity or 0.0) == pytest.approx(spec)
+    assert (c.hit_rate or 0.0) == pytest.approx(sens)
+    if c.tss is not None:
+        assert c.tss == pytest.approx(skill)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_threshold_for_recall_is_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    n = rng.randint(0, 60)
+    labels = [rng.random() < 0.3 for _ in range(n)]
+    probs = [rng.random() for _ in range(n)]
+    for row in ref.threshold_sweep(labels, probs):
+        ours = v.threshold_for_recall(labels, probs, row["recall_target"])
+        if ours is None:
+            assert row["threshold"] == 1.0
+            assert not any(labels)
+        else:
+            assert ours == pytest.approx(row["threshold"], abs=1e-12)
+            c = v.Contingency.at(labels, probs, threshold=ours)
+            assert (c.hit_rate or 0.0) == pytest.approx(row["hit_rate"])
+            assert (c.false_alarm_ratio or 0.0) == pytest.approx(row["far"])
+
+
+def test_quantile_is_numpys() -> None:
+    rng = random.Random(7)
+    for _ in range(200):
+        xs = [rng.random() for _ in range(rng.randint(1, 40))]
+        q = rng.random()
+        assert v.quantile(xs, q) == pytest.approx(float(np.quantile(xs, q)), abs=1e-12)
+
+
+def test_csi_counts_hits_over_everything_but_quiet() -> None:
+    c = v.Contingency(hits=2, false_alarms=1, misses=1, correct_negatives=96)
+    assert c.csi == 0.5
+    assert v.Contingency(0, 0, 0, 5).csi is None
+
+
+# --------------------------------------------------------------------------- calibration
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_brier_and_reliability_are_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    pairs = [(rng.random(), rng.random() < 0.3) for _ in range(rng.randint(1, 100))]
+    labels = [o for _, o in pairs]
+    probs = [p for p, _ in pairs]
+    # scikit-learn's brier_score_loss is the mean squared difference.
+    expected = float(np.mean((np.array(probs) - np.array(labels, dtype=float)) ** 2))
+    assert v.brier(labels, probs) == pytest.approx(expected)
+    ours = [
+        (b.lo, b.hi, b.predicted_mean, b.observed_freq, b.count) for b in v.reliability_bins(pairs)
+    ]
+    assert ours == ref.reliability_bins(pairs)
+
+
+def test_brier_of_nothing_is_none() -> None:
+    assert v.brier([], []) is None
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_mean_lead_hours_is_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    t0 = datetime(2026, 10, 1, tzinfo=UTC)
+    n = rng.randint(0, 20)
+    issued = [t0 + timedelta(hours=rng.randint(0, 200)) for _ in range(n)]
+    events = [t0 + timedelta(hours=rng.randint(0, 200)) for _ in range(n)]
+    hits = [rng.random() < 0.6 for _ in range(n)]
+    ours = v.mean_lead_hours(issued, events, hits=hits)
+    theirs = ref.mean_lead_time_hours(issued, events, hits=hits)
+    assert (ours or 0.0) == pytest.approx(theirs)
+
+
+# --------------------------------------------------------------------------- event outcome
+
+_LEVELS = [None, "None", "Low", "Moderate", "High", "VeryHigh"]
+_VERDICT = {
+    "not_verifiable": "non_verificabile",
+    "ahead": "anticipata",
+    "same_time": "contemporanea",
+    "missed": "mancata",
+}
+
+
+def _iso(t: datetime | None) -> str | None:
+    return None if t is None else t.isoformat()
+
+
+def _random_record(rng: random.Random) -> tuple[dict[str, Any], v.EventRecord]:
+    event = datetime(2026, 11, 1, 12, tzinfo=UTC) + timedelta(hours=rng.randint(0, 500))
+    history = rng.choice([None, event - timedelta(days=rng.randint(-3, 40))])
+    partitions = rng.choice(
+        [None, (event - timedelta(days=rng.randint(0, 20))).replace(tzinfo=None)]
+    )
+    background = rng.choice(_LEVELS)
+    runs = [
+        v.Run(event - timedelta(hours=rng.randint(-5, 80)), rng.choice(_LEVELS[1:]))  # type: ignore[arg-type]
+        for _ in range(rng.choice([0, 0, 1, 2, 4]))
+    ]
+    first = rng.choice([None, event - timedelta(hours=rng.randint(-5, 30))])
+    record = v.EventRecord(
+        event=event,
+        history_from=history,
+        background=background,
+        forecast_max=rng.choice(_LEVELS),
+        runs=runs,
+        cells=rng.choice([0, 3, 12]),
+        partitions_from=partitions,
+        hazard_assessed=rng.choice([None, True, False]),
+        background_assessed=rng.choice([None, True, False]),
+        forecast_assessed=rng.choice([None, True, False]),
+        now_max=rng.choice(_LEVELS),
+        now_first_moderate=first,
+        now_measured=rng.random() < 0.5,
+        now_unmeasured=rng.random() < 0.3,
+    )
+    measure: dict[str, Any] = {
+        "evento": event.isoformat(),
+        "storico_dal": _iso(history),
+        "partizioni_dal": _iso(partitions),
+        "celle": record.cells,
+        "fondo_classe_max": background,
+        "classe_prevista_max": record.forecast_max,
+        "corse": [{"run_at": r.issued.isoformat(), "classe": r.level} for r in runs],
+        "adesso_classe_max": record.now_max,
+        "adesso_primo_moderato": _iso(first),
+        "adesso_misurato": record.now_measured,
+        "adesso_non_misurato": record.now_unmeasured,
+    }
+    for key, value in (
+        ("pericolo_valutato", record.hazard_assessed),
+        ("fondo_valutato", record.background_assessed),
+        ("previsione_valutata", record.forecast_assessed),
+    ):
+        if value is not None:
+            measure[key] = value
+    return measure, record
+
+
+@pytest.mark.parametrize("seed", range(2000))
+def test_event_outcome_is_limens(seed: int) -> None:
+    measure, record = _random_record(random.Random(seed))
+    verdict, reason = ref.esito(measure)
+    out = v.event_outcome(record)
+    assert _VERDICT[out.verdict] == verdict, reason
+    if out.verdict == "ahead":
+        assert out.lead_hours is not None
+        assert f"{out.level} previsto {out.lead_hours:.0f} h prima" in reason
+    lead = v.lead_above_background(record)
+    assert lead == ref.anticipo_sopra_fondo(measure)
+
+
+def test_a_moderate_background_is_not_a_warning() -> None:
+    """Melito, 10 October 2026: 71 hours of Moderate were the ground, not a lead."""
+    event = datetime(2026, 10, 10, 2, tzinfo=UTC)
+    record = v.EventRecord(
+        event=event,
+        history_from=event - timedelta(days=30),
+        background="Moderate",
+        forecast_max="Moderate",
+        runs=[v.Run(event - timedelta(hours=71), "Moderate")],
+        cells=12,
+    )
+    out = v.event_outcome(record)
+    assert out.verdict == "missed"
+    assert v.lead_above_background(record) is None

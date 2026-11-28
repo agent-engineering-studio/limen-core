@@ -1,0 +1,443 @@
+"""How good a warning was: separation, contingency, calibration, lead time.
+
+Limen measures itself in many places: a backtest per hazard, the measures of
+the radar and of the triggers, the training of the landslide model, the daily
+check of the events of the news. Each had its own copy of the same few
+numbers. They live here once, in plain Python (no numpy, no scikit-learn), so
+that a measure in Limen, in a notebook or in a library gives the same answer.
+
+- **Separation:** :func:`auc` (Mann-Whitney, ties count half), with the
+  variants :func:`auc_of` (scores and labels), :func:`paired_auc` (each case
+  against its own controls) and :func:`stratified_auc` (within strata,
+  weighted by the pairs each holds).
+- **Contingency at a threshold:** :class:`Contingency`, with hit rate, false
+  alarm ratio, specificity, TSS and CSI; :func:`threshold_for_recall` for the
+  operating point that catches a given share of the events.
+- **Calibration:** :func:`brier` and :func:`reliability_bins`.
+- **Lead time:** :func:`mean_lead_hours`, and :func:`event_outcome`, the rules
+  that call a warned event *ahead*, *at the same time*, *missed* or *not
+  verifiable*, judging the forecast against the background of the place.
+
+Not measured is not zero: a rate with an empty denominator is ``None``, and a
+``None`` or NaN score is left out. These are measures, not alerts: the
+official warning is the criticality bulletin of the Civil Protection
+Department.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Final, Literal
+
+from rainfall_thresholds import auc as _auc
+
+
+def _finite(values: Iterable[float | None]) -> list[float]:
+    return [float(v) for v in values if v is not None and math.isfinite(v)]
+
+
+# --------------------------------------------------------------------------- separation
+
+
+def auc(cases: Iterable[float | None], controls: Iterable[float | None]) -> float | None:
+    """The chance that a case scores higher than a control; ties count half.
+
+    ``None``, NaN and infinite scores are left out; ``None`` without a case or
+    without a control. With many tied scores (zeros, say) it measures the
+    order of the few that are not tied, and says nothing about the level.
+    """
+    return _auc(_finite(cases), _finite(controls))
+
+
+def auc_of(scores: Sequence[float | None], labels: Sequence[bool]) -> float | None:
+    """:func:`auc` from one list of scores and one of labels (``True`` is a case)."""
+    if len(scores) != len(labels):
+        raise ValueError(f"{len(scores)} scores and {len(labels)} labels")
+    return auc(
+        (s for s, y in zip(scores, labels, strict=True) if y),
+        (s for s, y in zip(scores, labels, strict=True) if not y),
+    )
+
+
+def paired_auc(
+    groups: Iterable[tuple[Sequence[float], Sequence[float]]],
+) -> tuple[float | None, int]:
+    """Each case against the controls of its own group only, and how many pairs.
+
+    A group is ``(cases, controls)``: a landslide and the places chosen for it
+    on the same day, say. A case above its control scores 1, a tie 0.5. The
+    answer is the share over every pair, ``None`` with no pair.
+    """
+    points = 0.0
+    pairs = 0
+    for cases, controls in groups:
+        for c in cases:
+            for k in controls:
+                points += 1.0 if c > k else 0.5 if c == k else 0.0
+                pairs += 1
+    return (points / pairs if pairs else None), pairs
+
+
+def stratified_auc(
+    scores: Sequence[float],
+    labels: Sequence[bool],
+    strata: Sequence[str],
+) -> tuple[float | None, int]:
+    """The AUC within each stratum, averaged with the weight of its pairs.
+
+    A stratum (a node of a grid and a band of height, say) compares a case
+    only with controls like it; one with no case or no control does not
+    count. Returns the average, ``None`` when no stratum counts, and how many
+    strata did.
+    """
+    if not len(scores) == len(labels) == len(strata):
+        raise ValueError("scores, labels and strata must have the same length")
+    by_stratum: dict[str, tuple[list[float], list[float]]] = {}
+    for s, y, k in zip(scores, labels, strata, strict=True):
+        by_stratum.setdefault(k, ([], []))[0 if y else 1].append(s)
+    total = 0.0
+    weights = 0.0
+    used = 0
+    for key in sorted(by_stratum):
+        pos, neg = by_stratum[key]
+        a = _auc(pos, neg)
+        if a is None:
+            continue
+        weight = float(len(pos) * len(neg))
+        total += a * weight
+        weights += weight
+        used += 1
+    return (total / weights if weights else None), used
+
+
+# --------------------------------------------------------------------------- contingency
+
+
+@dataclass(frozen=True, slots=True)
+class Contingency:
+    """The four counts of a yes/no warning against what happened."""
+
+    hits: int
+    false_alarms: int
+    misses: int
+    correct_negatives: int
+
+    @classmethod
+    def at(
+        cls, labels: Sequence[bool], scores: Sequence[float], *, threshold: float
+    ) -> Contingency:
+        """The counts with a warning wherever ``score >= threshold``."""
+        if len(labels) != len(scores):
+            raise ValueError(f"{len(labels)} labels and {len(scores)} scores")
+        tp = fp = fn = tn = 0
+        for y, s in zip(labels, scores, strict=True):
+            warned = s >= threshold
+            if warned and y:
+                tp += 1
+            elif warned:
+                fp += 1
+            elif y:
+                fn += 1
+            else:
+                tn += 1
+        return cls(tp, fp, fn, tn)
+
+    @property
+    def hit_rate(self) -> float | None:
+        """Of the events, the share warned (probability of detection, sensitivity)."""
+        n = self.hits + self.misses
+        return self.hits / n if n else None
+
+    @property
+    def false_alarm_ratio(self) -> float | None:
+        """Of the warnings, the share with no event."""
+        n = self.hits + self.false_alarms
+        return self.false_alarms / n if n else None
+
+    @property
+    def specificity(self) -> float | None:
+        """Of the quiet cases, the share left quiet."""
+        n = self.correct_negatives + self.false_alarms
+        return self.correct_negatives / n if n else None
+
+    @property
+    def tss(self) -> float | None:
+        """True skill statistic: hit rate + specificity - 1, blind to how rare the events are."""
+        h, s = self.hit_rate, self.specificity
+        return None if h is None or s is None else h + s - 1.0
+
+    @property
+    def csi(self) -> float | None:
+        """Critical success index: hits over hits, misses and false alarms."""
+        n = self.hits + self.misses + self.false_alarms
+        return self.hits / n if n else None
+
+
+def quantile(values: Sequence[float], q: float) -> float:
+    """The ``q`` quantile with linear interpolation (numpy's default)."""
+    if not values:
+        raise ValueError("no values")
+    if not 0.0 <= q <= 1.0:
+        raise ValueError(f"q must be in [0, 1], got {q}")
+    ordered = sorted(values)
+    h = (len(ordered) - 1) * q
+    lo = math.floor(h)
+    hi = min(lo + 1, len(ordered) - 1)
+    return ordered[lo] + (h - lo) * (ordered[hi] - ordered[lo])
+
+
+def threshold_for_recall(
+    labels: Sequence[bool], scores: Sequence[float], recall: float
+) -> float | None:
+    """The highest threshold that still warns about ``recall`` of the events.
+
+    The ``1 - recall`` quantile of the scores of the events: "what does it
+    cost to catch 70 % of them?". ``None`` with no event.
+    """
+    positives = [s for s, y in zip(scores, labels, strict=True) if y]
+    return quantile(positives, 1.0 - recall) if positives else None
+
+
+# --------------------------------------------------------------------------- calibration
+
+
+def brier(labels: Sequence[bool], probabilities: Sequence[float]) -> float | None:
+    """The mean squared difference between probability and outcome; ``None`` when empty."""
+    if len(labels) != len(probabilities):
+        raise ValueError(f"{len(labels)} labels and {len(probabilities)} probabilities")
+    if not labels:
+        return None
+    return sum((p - float(y)) ** 2 for y, p in zip(labels, probabilities, strict=True)) / len(
+        labels
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ReliabilityBin:
+    """One band of forecast probability: what was said and how often it happened."""
+
+    lo: float
+    hi: float
+    predicted_mean: float
+    observed_freq: float
+    count: int
+
+
+def reliability_bins(
+    pairs: Iterable[tuple[float, bool]], *, n_bins: int = 10
+) -> list[ReliabilityBin]:
+    """The pairs (probability, outcome) in ``n_bins`` equal bands; empty bands left out.
+
+    A band whose ``predicted_mean`` is close to its ``observed_freq`` is well
+    calibrated.
+    """
+    if n_bins < 1:
+        raise ValueError(f"n_bins must be >= 1, got {n_bins}")
+    buckets: dict[int, list[tuple[float, bool]]] = {}
+    for p, observed in pairs:
+        idx = min(n_bins - 1, max(0, int(p * n_bins)))
+        buckets.setdefault(idx, []).append((p, observed))
+    out: list[ReliabilityBin] = []
+    for i in range(n_bins):
+        b = buckets.get(i)
+        if not b:
+            continue
+        predicted = [p for p, _ in b]
+        out.append(
+            ReliabilityBin(
+                lo=i / n_bins,
+                hi=(i + 1) / n_bins,
+                predicted_mean=sum(predicted) / len(predicted),
+                observed_freq=sum(1 for _, o in b if o) / len(b),
+                count=len(b),
+            )
+        )
+    return out
+
+
+# --------------------------------------------------------------------------- lead time
+
+
+def mean_lead_hours(
+    issued: Sequence[datetime], events: Sequence[datetime], *, hits: Sequence[bool]
+) -> float | None:
+    """The mean hours from warning to event over the hits that came before it; ``None`` if none."""
+    deltas = [
+        (e - i).total_seconds() / 3600.0
+        for i, e, hit in zip(issued, events, hits, strict=True)
+        if hit and e > i
+    ]
+    return sum(deltas) / len(deltas) if deltas else None
+
+
+#: The rank of a risk class: the order in which they warn.
+LEVEL_RANK: Final[Mapping[str | None, int]] = {
+    None: 0,
+    "None": 0,
+    "Low": 1,
+    "Moderate": 2,
+    "High": 3,
+    "VeryHigh": 4,
+}
+#: Under this many hours a warning leaves no time to act.
+MIN_LEAD_HOURS: Final = 6
+#: The background starts this long before the event.
+BACKGROUND_SPAN: Final = timedelta(days=10)
+
+Verdict = Literal["not_verifiable", "ahead", "same_time", "missed"]
+Reason = Literal[
+    "before_history",
+    "background_gone",
+    "no_cells",
+    "hazard_not_assessed",
+    "background_not_assessed",
+    "weather_missing",
+    "ahead_of_background",
+    "sweep_rose",
+    "no_forecast_run",
+    "below_background",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Run:
+    """One forecast run that aimed at the event, with the class it gave."""
+
+    issued: datetime
+    level: str
+
+
+@dataclass(frozen=True, slots=True)
+class EventRecord:
+    """What the forecasts said about one event's place in the days before it.
+
+    ``None`` on a flag means *not recorded* (an older record), which never
+    downgrades the verdict; ``False`` means *recorded as not done*.
+    """
+
+    event: datetime
+    #: The first forecast kept; ``None`` when there is none.
+    history_from: datetime | None
+    #: The highest class of the place in the days before, when nothing happened.
+    background: str | None
+    #: The highest class any forecast gave.
+    forecast_max: str | None
+    #: Forecast runs that aimed at the event with a class above nothing.
+    runs: Sequence[Run] = ()
+    #: How many cells of the place were assessed.
+    cells: int = 0
+    #: The first stored day of the partitioned history, if it is partitioned.
+    partitions_from: datetime | None = None
+    hazard_assessed: bool | None = None
+    background_assessed: bool | None = None
+    forecast_assessed: bool | None = None
+    #: The hourly sweep: its highest class and when it first reached Moderate.
+    now_max: str | None = None
+    now_first_moderate: datetime | None = None
+    now_measured: bool = False
+    now_unmeasured: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    verdict: Verdict
+    reason: Reason
+    #: Hours from the first run above the background to the event.
+    lead_hours: float | None = None
+    #: The highest class among those runs.
+    level: str | None = None
+
+
+def lead_above_background(record: EventRecord) -> tuple[float, str] | None:
+    """Hours from the first run with a class **above** the background to the event.
+
+    With the highest class among those runs; ``None`` when none is above.
+    Unrounded. This is the lead that counts: with a High background, a High
+    forecast 72 hours ahead and a VeryHigh 20 hours ahead are 20 hours of
+    lead, not 72.
+    """
+    floor = LEVEL_RANK[record.background]
+    above = [r for r in record.runs if LEVEL_RANK.get(r.level, 0) > floor]
+    if not above:
+        return None
+    first = min(r.issued for r in above)
+    level = max((r.level for r in above), key=lambda k: LEVEL_RANK[k])
+    return (record.event - first).total_seconds() / 3600, level
+
+
+def event_outcome(
+    record: EventRecord,
+    *,
+    min_lead_hours: float = MIN_LEAD_HOURS,
+    background_span: timedelta = BACKGROUND_SPAN,
+) -> Outcome:
+    """Was the event warned ahead, at the same time, missed, or can it not be told?
+
+    In order: an event before the forecast history, a background no longer
+    stored, a place with no cell, a hazard or a background not assessed, or
+    missing weather with nothing else to go on, are not verifiable. A run
+    above the background at least ``min_lead_hours`` ahead is *ahead*. The
+    hourly sweep above the background before the event is *same time*. With
+    no run that aimed at the event the silence is not calm: not verifiable.
+    Otherwise *missed*.
+
+    A forecast at the background class is not a signal: where a place sits at
+    Moderate every day, a Moderate forecast is the ground, not a warning.
+    """
+    e = record.event
+    if record.history_from is None or record.history_from > e:
+        return Outcome("not_verifiable", "before_history")
+    if (
+        record.partitions_from is not None
+        and record.partitions_from.replace(tzinfo=e.tzinfo) > e - background_span
+    ):
+        return Outcome("not_verifiable", "background_gone")
+    if not record.cells:
+        return Outcome("not_verifiable", "no_cells")
+    if record.hazard_assessed is False:
+        return Outcome("not_verifiable", "hazard_not_assessed")
+    if record.background_assessed is False:
+        return Outcome("not_verifiable", "background_not_assessed")
+    if record.now_unmeasured and not record.now_measured and not record.runs:
+        return Outcome("not_verifiable", "weather_missing")
+
+    above = lead_above_background(record)
+    if above is not None and above[0] >= min_lead_hours:
+        return Outcome("ahead", "ahead_of_background", lead_hours=above[0], level=above[1])
+    if (
+        LEVEL_RANK[record.now_max] > LEVEL_RANK[record.background]
+        and record.now_first_moderate is not None
+        and record.now_first_moderate < e
+    ):
+        return Outcome("same_time", "sweep_rose", level=record.now_max)
+    if record.forecast_assessed is False and not record.runs:
+        return Outcome("not_verifiable", "no_forecast_run")
+    return Outcome("missed", "below_background", level=record.forecast_max)
+
+
+__all__ = [
+    "BACKGROUND_SPAN",
+    "LEVEL_RANK",
+    "MIN_LEAD_HOURS",
+    "Contingency",
+    "EventRecord",
+    "Outcome",
+    "Reason",
+    "ReliabilityBin",
+    "Run",
+    "Verdict",
+    "auc",
+    "auc_of",
+    "brier",
+    "event_outcome",
+    "lead_above_background",
+    "mean_lead_hours",
+    "paired_auc",
+    "quantile",
+    "reliability_bins",
+    "stratified_auc",
+    "threshold_for_recall",
+]
