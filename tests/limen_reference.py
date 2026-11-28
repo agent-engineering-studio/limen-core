@@ -187,3 +187,64 @@ def confronta(
             )
         )
     return out
+
+
+# --- agents/executors/fire_check.py, Limen at 46c2a5b -------------------------
+#
+# `_QUERY_SQL` emulated on plain rows (`fire_check_rows`), then the loop of
+# `FireCheckExecutor.run` as it is there (`fire_check_loop`). The emulation keeps
+# the SQL's choices: the window `[oldest, oggi]` on both sources, the DISTINCT ON
+# of the newest perimeter (the first row of that day here, where the SQL takes
+# any), the days confirmed over the whole AOI, the FULL JOIN of the two.
+
+
+def fire_check_rows(
+    perimeters: list[tuple[str, Any, float | None]],
+    detections: list[tuple[str, Any]],
+    detections_per_day: dict[Any, int],
+    *,
+    min_hotspots: int,
+    oldest: Any,
+    oggi: Any,
+) -> list[dict[str, Any]]:
+    perimetri: dict[str, tuple[Any, float | None]] = {}
+    for cell, day, density in perimeters:
+        if not oldest <= day <= oggi:
+            continue
+        if cell not in perimetri or day > perimetri[cell][0]:
+            perimetri[cell] = (day, density)
+    giorni = {d for d, n in detections_per_day.items() if oldest <= d <= oggi and n >= min_hotspots}
+    punti: dict[str, Any] = {}
+    for cell, day in detections:
+        if day in giorni and (cell not in punti or day > punti[cell]):
+            punti[cell] = day
+    rows = []
+    for cell in [*perimetri, *(c for c in punti if c not in perimetri)]:
+        p = perimetri.get(cell)
+        rows.append(
+            {
+                "cell_id": cell,
+                "data_perimetro": None if p is None else p[0],
+                "densita": None if p is None else p[1],
+                "data_punti": punti.get(cell),
+            }
+        )
+    return rows
+
+
+def fire_check_loop(
+    rows: list[dict[str, Any]], *, oggi: Any, post_fire: Any, frp_severity: Any
+) -> dict[str, tuple[float, float | None]]:
+    per_cella: dict[str, tuple[float, float | None]] = {}
+    for r in rows:
+        date_note = [d for d in (r["data_perimetro"], r["data_punti"]) if d is not None]
+        ultima = max(date_note)
+        mesi = max(0.0, (oggi - ultima).days / 30.0)
+        if mesi > post_fire.window_months_max:
+            continue
+        densita = r["densita"] if r["data_perimetro"] == ultima else None
+        per_cella[r["cell_id"]] = (
+            mesi,
+            frp_severity(densita, post_fire=post_fire) if densita is not None else None,
+        )
+    return per_cella

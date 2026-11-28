@@ -27,13 +27,19 @@ Three things are kept, on purpose:
   ``MultiPolygon`` in longitude and latitude, holes included; a point is
   inside by the even-odd rule, and on an edge counts as inside.
 
+The second question is per cell of a grid: **when did it last burn, and how
+hard?** :func:`latest_fire` answers it from what touched the cell, the
+perimeters and the confirmed days of FIRMS detections, with the rule of
+Limen's ``fire_check`` (the decision after its query; the spatial join stays
+in SQL, where the index is).
+
 Pure functions, no I/O.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Final, Protocol
@@ -259,13 +265,85 @@ def seen_inside_all(
     return out
 
 
+#: Days in a month, for the months since a fire: Limen's rule.
+DAYS_PER_MONTH: Final = 30.0
+
+
+def latest_fire[K: Hashable](
+    perimeters_by_cell: Mapping[K, Iterable[tuple[date, float | None]]],
+    detection_days_by_cell: Mapping[K, Iterable[date]],
+    detections_per_day: Mapping[date, int],
+    *,
+    min_hotspots: int,
+    as_of: date,
+    window_months_max: float,
+    severity: Callable[[float], float | None],
+) -> dict[K, tuple[float, float | None]]:
+    """When each cell last burnt, and how hard: ``{cell: (months_since_fire, severity)}``.
+
+    Two sources, the newest wins:
+
+    * ``perimeters_by_cell``: for each cell, the burnt perimeters that touch
+      it, as ``(fire_date, frp_density_mw_per_ha)``; the density is ``None``
+      when not measured;
+    * ``detection_days_by_cell``: for each cell, the days FIRMS detections of
+      vegetation fires (type 0) fell in it. A day counts only when it is
+      **confirmed**: ``detections_per_day`` has at least ``min_hotspots``
+      detections of type 0 for it over the whole area (the region, not the
+      cell), because a single point can be a glint.
+
+    Dates after ``as_of`` are not read. The months are the days since the
+    fire over 30, never negative; a cell whose newest fire is more than
+    ``window_months_max`` months old is left out, as is a cell nothing touched.
+
+    The severity exists only when a perimeter is the newest fire of the cell
+    (a detection on the same day as the perimeter does not take it away): a
+    FIRMS fire with no perimeter has no area to divide by. It is
+    ``severity(density)``, or ``None`` when the density is not measured. Of
+    two perimeters of the same newest day the denser one is read: Limen's SQL
+    took either, which made the answer depend on the order of the rows.
+    """
+    out: dict[K, tuple[float, float | None]] = {}
+    newest_perimeter: dict[K, tuple[date, float | None]] = {}
+    for cell, perimeters in perimeters_by_cell.items():
+        for day, density in perimeters:
+            if day > as_of:
+                continue
+            held = newest_perimeter.get(cell)
+            if held is None or day > held[0] or (day == held[0] and _denser(density, held[1])):
+                newest_perimeter[cell] = (day, density)
+    confirmed = {day for day, count in detections_per_day.items() if count >= min_hotspots}
+    newest_detection: dict[K, date] = {}
+    for cell, days in detection_days_by_cell.items():
+        seen = [day for day in days if day in confirmed and day <= as_of]
+        if seen:
+            newest_detection[cell] = max(seen)
+
+    for cell in [*newest_perimeter, *(c for c in newest_detection if c not in newest_perimeter)]:
+        perimeter = newest_perimeter.get(cell)
+        detection = newest_detection.get(cell)
+        newest = max(d for d in (perimeter and perimeter[0], detection) if d is not None)
+        months = max(0.0, (as_of - newest).days / DAYS_PER_MONTH)
+        if months > window_months_max:
+            continue
+        density = perimeter[1] if perimeter is not None and perimeter[0] == newest else None
+        out[cell] = (months, None if density is None else severity(density))
+    return out
+
+
+def _denser(candidate: float | None, held: float | None) -> bool:
+    return candidate is not None and (held is None or candidate > held)
+
+
 __all__ = [
+    "DAYS_PER_MONTH",
     "VEGETATION_FIRE",
     "Detection",
     "FireSeen",
     "Perimeter",
     "contains",
     "detection_of",
+    "latest_fire",
     "perimeter_of",
     "seen_inside",
     "seen_inside_all",

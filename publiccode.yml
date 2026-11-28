@@ -5,7 +5,7 @@ name: limen-core
 url: "https://github.com/agent-engineering-studio/limen-core.git"
 landingURL: "https://agentengineering.it/limen-core/"
 releaseDate: "2026-11-28"
-softwareVersion: "0.4.1"
+softwareVersion: "0.5.0"
 platforms: [linux, mac, windows]
 categories: [data-analytics, geographic-information-systems]
 usedBy: []
