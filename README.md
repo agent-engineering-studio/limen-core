@@ -28,6 +28,7 @@ functions and checked number by number against the code they come from.
 |---|---|---|
 | `limen_core.seismic` | how long a slope stays shaken, and how much less rain it takes after an earthquake | the shaking of `ingv-shakemap` with the thresholds of `rainfall-thresholds` |
 | `limen_core.post_fire` | for how long, and how much, a burnt slope is more ready to fail | the fire power of `firms-client` with the perimeters of `effis-client` |
+| `limen_core.landslide` | the rain before an instant at a place, against the threshold of the place, lowered after an earthquake | a `RainSource` (`dpc-radar`), the thresholds of `rainfall-thresholds`, `seismic` |
 | `limen_core.agreement` | how far two measures of the same thing are from each other | the index of `fwi-chain` with the official ones of `effis-client` and `glofas-ewds` |
 
 ```python

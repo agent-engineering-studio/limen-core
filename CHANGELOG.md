@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `limen_core.landslide`: `rain_before`, `assess`, `lowered` and `last_hour`.
+  The landslide join for one place and one instant: the hours of rain of any
+  `RainSource` that ended by the instant, the event against the threshold of
+  the place lowered after an earthquake and scaled for radar rain. An hour
+  that ends after the instant is never read.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
