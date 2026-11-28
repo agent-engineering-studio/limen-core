@@ -1,5 +1,7 @@
 # limen-core
 
+[Documentation](https://agentengineering.it/limen-core/) · [Changelog](CHANGELOG.md)
+
 **limen-core** holds the joins of [Limen](https://github.com/agent-engineering-studio/limen),
 an open early-warning system for landslides, floods and wildfires in Italy.
 

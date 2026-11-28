@@ -1,0 +1,74 @@
+# The card of limen-core for the software catalogue of Developers Italia.
+# Check it with: docker run --rm -i italia/publiccode-parser-go /dev/stdin < publiccode.yml
+publiccodeYmlVersion: "0"
+name: limen-core
+url: "https://github.com/agent-engineering-studio/limen-core.git"
+landingURL: "https://agentengineering.it/limen-core/"
+releaseDate: "2026-11-28"
+softwareVersion: "0.4.0"
+platforms: [linux, mac, windows]
+categories: [data-analytics, geographic-information-systems]
+usedBy: []
+developmentStatus: development
+softwareType: library
+intendedAudience:
+  scope: [environment, emergency-services, local-authorities, science-and-technology]
+  countries: [IT]
+description:
+  it:
+    shortDescription: Che cosa dicono insieme pioggia, frane, incendi, alluvioni e terremoti, come funzioni Python
+    longDescription: >
+      limen-core raccoglie le unioni fra fonti di Limen, un sistema aperto di preallerta per
+      frane, alluvioni e incendi in Italia, e i suoi motori di punteggio. Ogni libreria aperta
+      del progetto legge una sola fonte pubblica: il radar della Protezione Civile, l'inventario
+      delle frane ISPRA, gli incendi visti dai satelliti, i perimetri delle aree bruciate, le
+      portate dei fiumi, le mappe di scuotimento dei terremoti. Quello che due fonti dicono
+      insieme sta qui: la pioggia prima di un istante contro la soglia di frana del luogo,
+      l'incendio visto dal satellite dentro il suo perimetro e quanto ha bruciato, il picco di
+      piena previsto e quanto fidarsi del fiume, un terremoto che abbassa la soglia di pioggia.
+      Sono funzioni pure, senza rete e senza database; ogni taratura è un parametro di chi la
+      usa, e dove nessuno ha misurato la risposta è «non misurato», mai zero. Non usa dati
+      personali. Non è un sistema di allerta: l'allerta ufficiale resta il bollettino di
+      criticità del Dipartimento della Protezione Civile.
+    features:
+      - Pioggia oraria prima di un istante contro la soglia di frana del luogo
+      - Abbassamento della soglia di pioggia dopo un terremoto
+      - Potenza degli incendi visti da satellite dentro un perimetro bruciato, e severità
+      - Picco di piena previsto con la credibilità dell'insieme e la fiducia nel fiume
+      - Acqua osservata da satellite su un luogo, con quanto del luogo è stato osservato
+      - Motori di punteggio di Limen con la taratura in una cartella dell'applicazione
+  en:
+    shortDescription: What rain, landslides, fires, floods and earthquakes say together, as Python functions
+    longDescription: >
+      limen-core holds the joins of Limen, an open early-warning system for landslides, floods
+      and wildfires in Italy, and its scoring engines. Each open-data library of the project
+      reads one public source: the Civil Protection radar, the ISPRA landslide inventory, the
+      fires seen by satellite, the burnt-area perimeters, the river discharge, the shake maps of
+      earthquakes. What two sources say together lives here: the rain before an instant against
+      the landslide threshold of the place, the fire seen by satellite inside its perimeter and
+      how hard it burnt, the forecast flood peak and how far to trust the river, an earthquake
+      lowering the rain threshold. They are pure functions, with no network and no database;
+      every calibration is a parameter of whoever uses them, and where nobody measured the
+      answer is "not measured", never zero. It uses no personal data. It is not an alert system:
+      the official alert stays the criticality bulletin of the Civil Protection Department.
+    features:
+      - Hourly rain before an instant against the landslide threshold of the place
+      - The rain threshold lowered after an earthquake
+      - The power of the fires seen by satellite inside a burnt perimeter, and its severity
+      - A forecast flood peak with the credibility of the ensemble and the trust in the river
+      - The water observed by satellite over a place, with how much of it was observed
+      - Limen's scoring engines, with the calibration in a folder of the application
+legal:
+  license: Apache-2.0
+  mainCopyrightOwner: Agent Engineering Studio
+maintenance:
+  type: community
+  contacts:
+    - name: Giuseppe Zileni
+localisation:
+  localisationReady: true
+  availableLanguages: [it, en]
+IT:
+  countryExtensionVersion: "1.0"
+  riuso:
+    codiceIPA: ""   # empty until the software belongs to a public administration

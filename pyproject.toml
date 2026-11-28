@@ -30,6 +30,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/agent-engineering-studio/limen-core"
 Issues = "https://github.com/agent-engineering-studio/limen-core/issues"
+Documentation = "https://agentengineering.it/limen-core/"
 Changelog = "https://github.com/agent-engineering-studio/limen-core/blob/main/CHANGELOG.md"
 
 [build-system]
@@ -45,6 +46,10 @@ dev = [
     "types-pyyaml>=6.0",
     # tests/test_wildfire.py checks the point-in-polygon against it.
     "shapely>=2.0",
+]
+docs = [
+    "zensical>=0.1.0",
+    "mkdocstrings[python]>=0.26",
 ]
 # tools/measure_motion_asof.py: the ground motion of EGMS read before each
 # dated landslide. egms-client from its branch until the feature is released.
@@ -68,6 +73,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "ARG", "PTH", "RUF"]
 # The scoring docs write the equations as the project's paper does (α, β, σ, ≥, −, ·).
 "src/limen_core/scoring/**" = ["RUF002", "RUF003"]
 "src/limen_core/models/risk.py" = ["RUF002", "RUF003"]
+"tools/build_llms.py" = ["RUF001", "RUF002", "RUF003"]
 "tests/scoring/test_caine_model.py" = ["RUF002"]
 "tests/scoring/test_scoring_engine.py" = ["RUF002"]
 

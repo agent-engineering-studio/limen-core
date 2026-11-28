@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A documentation site (Zensical, `make docs`): the README as the guide, one
+  reference page per join and per engine from the docstrings, the changelog;
+  `llms.txt`, `llms-full.txt` and the agent skill (`skills/limen-core`) built
+  with it. Published to GitHub Pages from main by `.github/workflows/docs.yml`.
+- `publiccode.yml` for the catalogue of Developers Italia, checked in CI;
+  `SECURITY.md`; `CONTRIBUTING.md`; the `release.yml` workflow (trusted
+  publishing to PyPI).
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
