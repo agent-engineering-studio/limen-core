@@ -43,6 +43,8 @@ dev = [
     "pytest-cov>=6.0",
     "ruff>=0.8",
     "types-pyyaml>=6.0",
+    # tests/test_wildfire.py checks the point-in-polygon against it.
+    "shapely>=2.0",
 ]
 # tools/measure_motion_asof.py: the ground motion of EGMS read before each
 # dated landslide. egms-client from its branch until the feature is released.
@@ -85,7 +87,7 @@ module = ["tests.scoring.*"]
 ignore_errors = true
 
 [[tool.mypy.overrides]]
-module = ["yaml.*"]
+module = ["yaml.*", "shapely.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
