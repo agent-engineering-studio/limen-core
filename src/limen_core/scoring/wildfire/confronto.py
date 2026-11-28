@@ -8,9 +8,9 @@ classe sull'FWI normalizzato). Nessun I/O, nessun effetto sul punteggio.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
+from limen_core import agreement as _a
 from limen_core.models.risk import RiskLevel
 from limen_core.scoring.base import classify_score
 from limen_core.scoring.regional_thresholds import ClassCutoffs
@@ -33,16 +33,7 @@ class Esito:
 
 
 def _pearson(xs: list[float], ys: list[float]) -> float | None:
-    n = len(xs)
-    if n < 3:
-        return None
-    mx, my = sum(xs) / n, sum(ys) / n
-    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True))
-    sxx = sum((x - mx) ** 2 for x in xs)
-    syy = sum((y - my) ** 2 for y in ys)
-    if sxx == 0 or syy == 0:
-        return None
-    return sxy / math.sqrt(sxx * syy)
+    return _a.pearson(xs, ys)
 
 
 _ORDINE = {
@@ -66,38 +57,24 @@ def confronta(
     normalisation_max: float,
     cutoffs: ClassCutoffs,
 ) -> list[Esito]:
-    out: list[Esito] = []
-    for componente, valori in coppie.items():
-        if not valori:
-            continue
-        nostri = [a for a, _ in valori]
-        rif = [b for _, b in valori]
-        diff = [a - b for a, b in valori]
-        n = len(valori)
-        stessa = sopra = None
-        if componente == "fwi":
-            classi = [
-                (
-                    _ORDINE[classe_fwi(a, normalisation_max=normalisation_max, cutoffs=cutoffs)],
-                    _ORDINE[classe_fwi(b, normalisation_max=normalisation_max, cutoffs=cutoffs)],
-                )
-                for a, b in valori
-            ]
-            stessa = sum(1 for a, b in classi if a == b) / n
-            sopra = sum(1 for a, b in classi if a > b) / n
-        out.append(
-            Esito(
-                componente=componente,
-                n=n,
-                bias=sum(diff) / n,
-                mae=sum(abs(d) for d in diff) / n,
-                rmse=math.sqrt(sum(d * d for d in diff) / n),
-                r=_pearson(nostri, rif),
-                stessa_classe=stessa,
-                sopra=sopra,
-            )
+    """:func:`limen_core.agreement.compare` con le classi del motore e i nomi di Limen."""
+
+    def rango(fwi: float) -> int:
+        return _ORDINE[classe_fwi(fwi, normalisation_max=normalisation_max, cutoffs=cutoffs)]
+
+    return [
+        Esito(
+            componente=a.component,
+            n=a.n,
+            bias=a.bias,
+            mae=a.mae,
+            rmse=a.rmse,
+            r=a.r,
+            stessa_classe=a.same_class,
+            sopra=a.above,
         )
-    return out
+        for a in _a.compare(coppie, classify=rango)
+    ]
 
 
 __all__ = ["Esito", "classe_fwi", "confronta"]

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Added
 
 - `limen_core.cases`: `cell_at`, `around`, `matched_controls` and
@@ -15,6 +17,17 @@ All notable changes to this project are documented here. The format follows
   ground motion of EGMS read before a dated landslide tell its cell from the
   others? It needs the full L3 series of the tiles, and egms-client from its
   branch `feat/motion-as-of` until that is released.
+
+### Changed
+
+- Five moved modules call their twin instead of carrying their own copy, with
+  the same names, signatures and messages: `scoring.api` calls
+  `rainfall_thresholds` (`api_kohler_linsley`, `api_factor`),
+  `scoring.seismic_decay` calls `limen_core.seismic`, `scoring.post_fire` calls
+  `limen_core.post_fire`, `scoring.wildfire.confronto` calls
+  `limen_core.agreement`, and `scoring.wildfire.climatology` calls
+  `fwi_chain.climatology`. Limen's tests of those modules pass unchanged.
+- It now depends on `fwi-chain` 1.3 too.
 
 ## [0.2.0] - 2026-11-28
 

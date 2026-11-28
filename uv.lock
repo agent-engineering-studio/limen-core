@@ -428,6 +428,15 @@ tables = [
 ]
 
 [[package]]
+name = "fwi-chain"
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/21/3f54964afa419050a47b1144bd578bb2da98ebd595a7aa38ef36548f639a/fwi_chain-1.3.0.tar.gz", hash = "sha256:f2ec4f051211dad05e6948fd469f16ce0da9dc1c9cc38610690be6729d736647", size = 37770, upload-time = "2026-11-28T15:45:59.999Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2c/b8/514c1c47b33244881e9bd0943a72f8ec4e1a27635ae69014bf496e1831da/fwi_chain-1.3.0-py3-none-any.whl", hash = "sha256:3886ab87d8cce72000a79fff1dabb22a47f6e186917c1d0b121df4897e34fed1", size = 37507, upload-time = "2026-11-28T15:45:58.753Z" },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -600,9 +609,10 @@ wheels = [
 
 [[package]]
 name = "limen-core"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
+    { name = "fwi-chain" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "rainfall-thresholds" },
@@ -624,6 +634,7 @@ measure = [
 
 [package.metadata]
 requires-dist = [
+    { name = "fwi-chain", specifier = "~=1.3" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rainfall-thresholds", specifier = "~=0.5.0" },
