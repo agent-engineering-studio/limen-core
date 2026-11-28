@@ -30,6 +30,7 @@ functions and checked number by number against the code they come from.
 | `limen_core.post_fire` | for how long, and how much, a burnt slope is more ready to fail | the fire power of `firms-client` with the perimeters of `effis-client` |
 | `limen_core.landslide` | the rain before an instant at a place, against the threshold of the place, lowered after an earthquake | a `RainSource` (`dpc-radar`), the thresholds of `rainfall-thresholds`, `seismic` |
 | `limen_core.wildfire` | what the satellite saw inside a burnt perimeter around its day: power, and power per hectare | the detections of `firms-client` with the perimeters of `effis-client`; the density feeds `post_fire` |
+| `limen_core.flood` | a forecast river peak with how far to trust it, when the fluvial branch should not speak alone, and whether a place was seen flooded, dry or not seen | the credibility and trust of `glofas-ewds`, the water over a place of `copernicus-ems` |
 | `limen_core.agreement` | how far two measures of the same thing are from each other | the index of `fwi-chain` with the official ones of `effis-client` and `glofas-ewds` |
 
 ```python
@@ -137,23 +138,22 @@ by side, and where a moved module and a rewritten one say the same thing
 
 ## Where it stands
 
-Done: the engines (`models`, `scoring`, `cascades`), and the joins `seismic`,
-`post_fire`, `agreement`.
+Done: the engines (`models`, `scoring`, `cascades`), the joins `landslide`,
+`wildfire`, `flood`, `seismic`, `post_fire`, `agreement`, and `cases` with
+the measure of ground motion before a landslide.
 
 Next:
 
-1. Limen takes its engines from here, and its own copies go;
-2. the moved modules that have a twin call it, and the ones a library already
-   covers call the library (`scoring.wildfire.climatology` is `fwi-chain`'s);
-3. the joins that are still in Limen: rain with a threshold for one place and
-   one instant, a fire seen by satellite inside its perimeter, a forecast peak
-   with how far to trust it.
+1. Limen calls the joins instead of its own code: the FRP of the burnt
+   perimeters (its SQL), the instant and the rain of a landslide, the fluvial
+   decision with `hold_back`, the flood truth set with `observed`;
+2. the scoring engines take the joins as inputs where they now read Limen's
+   own numbers, and their Italian names are cleaned up a piece at a time.
 
-It depends on pydantic, PyYAML, `rainfall-thresholds` 0.5 and `fwi-chain` 1.3. The other
-libraries come in, pinned, with the first join that uses their types; those
-released on 28 November 2026 are dpc-radar 0.6, ispra-idrogeo 0.15,
-fwi-chain 1.2, effis-client 0.3, firms-client 0.10, glofas-ewds 0.3,
-copernicus-ems 0.12, ingv-shakemap 0.3, egms-client 0.11.
+It depends on pydantic, PyYAML, `rainfall-thresholds` 0.5 and `fwi-chain` 1.3.
+The other libraries are not imported: the joins take anything shaped like
+their types (a rain source, a hotspot, a perimeter, a credibility, the water
+over a place), so a library can be released without a release here.
 
 ## Develop
 
