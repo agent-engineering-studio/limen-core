@@ -43,5 +43,5 @@ from limen_core.agreement import pair, compare, bands
 ```
 
 - Landslide: `assess(source, (lon, lat), instant, threshold, hours=..., no_rain_break_hours=..., min_event_mm=..., seismic_reduction=..., radar_gauge_factor=...)`.
-- Wildfire: `seen_inside_all(perimeters, detections, window_days=5)`, then `frp_severity(seen.frp_density_mw_per_ha, params=...)`.
+- Wildfire: `seen_inside_all(perimeters, detections, window_days=5)`, then `frp_severity(seen.frp_density_mw_per_ha, params=...)`. Per cell: `latest_fire(perimeters_by_cell, detection_days_by_cell, detections_per_day, min_hotspots=..., as_of=..., window_months_max=..., severity=...)` gives `{cell: (months_since_fire, severity or None)}`.
 - Flood: `hold_back(fluvial_evidence(ratio, credibility, trust, record=KNOWN_FLOODS), min_share=..., min_runs=..., blind_sizes=("small",))`.

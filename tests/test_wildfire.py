@@ -173,3 +173,128 @@ def test_an_effis_feature_becomes_a_perimeter() -> None:
     point = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [16, 40]}}
     assert perimeter_of(point, Attributes("1", DAY, 1.0), layer="x") is None
     assert perimeter_of({"type": "Feature"}, Attributes("1", DAY, 1.0), layer="x") is None
+
+
+# --- latest_fire: when each cell last burnt, and how hard ---------------------
+
+from limen_core.wildfire import DAYS_PER_MONTH, latest_fire  # noqa: E402
+from tests import limen_reference as ref  # noqa: E402
+
+TODAY = date(2026, 11, 28)
+RAMP = PostFireParams(
+    peak_months=6.0,
+    curve_denominator=18.0,
+    window_months_max=24.0,
+    severity_floor=0.5,
+    frp_floor_mw_per_ha=0.06,
+    frp_saturation_mw_per_ha=1.61,
+)
+
+
+def severity(density: float) -> float | None:
+    return frp_severity(density, params=RAMP)
+
+
+def decide(
+    perimeters: dict[str, list[tuple[date, float | None]]],
+    days: dict[str, list[date]],
+    per_day: dict[date, int],
+    *,
+    min_hotspots: int = 3,
+    as_of: date = TODAY,
+) -> dict[str, tuple[float, float | None]]:
+    return latest_fire(
+        perimeters,
+        days,
+        per_day,
+        min_hotspots=min_hotspots,
+        as_of=as_of,
+        window_months_max=RAMP.window_months_max,
+        severity=severity,
+    )
+
+
+def test_the_newest_perimeter_of_a_cell_and_its_severity() -> None:
+    old, new = TODAY - timedelta(days=300), TODAY - timedelta(days=60)
+    out = decide({"c": [(old, 5.0), (new, 0.835)]}, {}, {})
+    assert out == {"c": (2.0, severity(0.835))}
+    assert severity(0.835) == pytest.approx(0.5)
+
+
+def test_a_newer_confirmed_fire_wins_and_has_no_severity() -> None:
+    burnt, seen = TODAY - timedelta(days=90), TODAY - timedelta(days=30)
+    out = decide({"c": [(burnt, 1.0)]}, {"c": [seen]}, {seen: 3})
+    assert out == {"c": (1.0, None)}
+
+
+def test_a_day_with_too_few_detections_in_the_region_is_not_a_fire() -> None:
+    burnt, glint = TODAY - timedelta(days=90), TODAY - timedelta(days=30)
+    assert decide({"c": [(burnt, 1.0)]}, {"c": [glint]}, {glint: 2}) == {"c": (3.0, severity(1.0))}
+    assert decide({}, {"d": [glint]}, {glint: 2}) == {}
+
+
+def test_a_detection_on_the_perimeters_day_keeps_the_severity() -> None:
+    day = TODAY - timedelta(days=30)
+    assert decide({"c": [(day, 2.0)]}, {"c": [day]}, {day: 9}) == {"c": (1.0, 1.0)}
+
+
+def test_an_unmeasured_density_has_no_severity() -> None:
+    day = TODAY - timedelta(days=30)
+    assert decide({"c": [(day, None)]}, {}, {}) == {"c": (1.0, None)}
+
+
+def test_too_old_and_future_fires_are_left_out() -> None:
+    too_old = TODAY - timedelta(days=int(24 * DAYS_PER_MONTH) + 1)
+    edge = TODAY - timedelta(days=int(24 * DAYS_PER_MONTH))
+    future = TODAY + timedelta(days=3)
+    assert decide({"a": [(too_old, 1.0)], "b": [(edge, 1.0)]}, {}, {}) == {
+        "b": (24.0, severity(1.0))
+    }
+    assert decide({"c": [(future, 1.0)]}, {"c": [future]}, {future: 9}) == {}
+
+
+def test_two_perimeters_of_the_same_day_read_the_denser() -> None:
+    day = TODAY - timedelta(days=30)
+    for order in ([(day, 0.2), (day, 1.0), (day, None)], [(day, None), (day, 1.0), (day, 0.2)]):
+        assert decide({"c": order}, {}, {}) == {"c": (1.0, severity(1.0))}
+
+
+def test_it_agrees_with_limens_fire_check_on_random_cells() -> None:
+    """The frozen copy of the query and the loop, against the function.
+
+    No two perimeters of one cell share a day here: there the SQL takes
+    either one and the function the denser, by design.
+    """
+    rng = random.Random(46)
+    block = type("PostFireBlock", (), {"window_months_max": RAMP.window_months_max})()
+    oldest = TODAY - timedelta(days=24 * 30.44)
+
+    def reference_severity(density: float, *, post_fire: object) -> float | None:
+        return severity(density)
+
+    for _ in range(300):
+        cells = [f"c{i}" for i in range(rng.randint(1, 12))]
+        days = [TODAY - timedelta(days=rng.randint(-5, 900)) for _ in range(25)]
+        perimeters: list[tuple[str, date, float | None]] = []
+        for cell in cells:
+            for day in rng.sample(days, rng.randint(0, 3)):
+                density = None if rng.random() < 0.2 else rng.uniform(0.0, 3.0)
+                perimeters.append((cell, day, density))
+        detections = [(rng.choice(cells), rng.choice(days)) for _ in range(rng.randint(0, 30))]
+        per_day = {d: rng.randint(0, 6) for d in days}
+        min_hotspots = rng.randint(1, 5)
+
+        rows = ref.fire_check_rows(
+            perimeters, detections, per_day, min_hotspots=min_hotspots, oldest=oldest, oggi=TODAY
+        )
+        expected = ref.fire_check_loop(
+            rows, oggi=TODAY, post_fire=block, frp_severity=reference_severity
+        )
+        by_cell: dict[str, list[tuple[date, float | None]]] = {}
+        for cell, day, density in perimeters:
+            by_cell.setdefault(cell, []).append((day, density))
+        days_by_cell: dict[str, list[date]] = {}
+        for cell, day in detections:
+            days_by_cell.setdefault(cell, []).append(day)
+        got = decide(by_cell, days_by_cell, per_day, min_hotspots=min_hotspots)
+        assert got == expected

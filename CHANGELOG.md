@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
+### Added
+
+- `wildfire.latest_fire`: when each cell of a grid last burnt and how hard,
+  `{cell: (months_since_fire, severity)}`, from the perimeters that touch it
+  and the confirmed days of FIRMS detections. The rule of Limen's
+  `fire_check` (the decision after its query; the spatial join stays in SQL):
+  the newest source wins, a day counts only with `min_hotspots` detections
+  over the region, the severity only when a perimeter is the newest fire, a
+  cell older than `window_months_max` is left out. Checked against a frozen
+  copy of Limen's query and loop on 300 random grids. One deliberate
+  difference: of two perimeters of the same newest day the denser is read,
+  where Limen's SQL took either.
+- `wildfire.DAYS_PER_MONTH` (30).
+
 ## [0.4.1] - 2026-11-28
 
 The first release on PyPI: `pip install limen-core`. The code is that of 0.4.0.
