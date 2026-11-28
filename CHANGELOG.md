@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+### Added
+
+- The scoring engines of Limen, moved as they are from Limen at 9fbdd2d with
+  the tests they had (187 tests): `limen_core.models`, `limen_core.scoring`
+  (the landslide, flood and wildfire engines, their factors, the calibration
+  schema) and `limen_core.cascades`. Same code, same numbers.
+- `limen_core.calibration`: `use(folder)`, `directory()`, `hazard_file(name)`,
+  `clear()`, and the environment variable `LIMEN_CALIBRATION_DIR`. The package
+  ships no calibration: the application names the folder of its YAML files.
+- Tests that the moved `scoring.seismic_decay` and `scoring.wildfire.confronto`
+  give the same numbers as `seismic` and `agreement`.
+
+### Changed
+
+- It now depends on pydantic, PyYAML and `rainfall-thresholds` 0.5.
+- `DEFAULT_THRESHOLDS_PATH` (in `scoring` and `scoring.regional_thresholds`) is
+  resolved when it is read, not when the module is imported: the folder is
+  known only after the application has named it.
+
+### Not moved
+
+- `scoring.registry`, `scoring.resolver` and `scoring.ml_engine`: they read
+  Limen's settings, its model registry and its training code. They stay in
+  Limen.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

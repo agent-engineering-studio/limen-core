@@ -18,9 +18,9 @@ flowchart LR
     C["limen-core<br/>the joins, pure functions"] --> A["Limen<br/>database · jobs · API · map"]
 ```
 
-It is **alpha**: the first three modules are in, checked number by number
-against the code they come from. The rest of Limen's logic follows, one module
-at a time.
+It is **alpha**. Two things are in it: the scoring engines of Limen, moved
+as they are with the tests they had, and three joins rewritten as plain
+functions and checked number by number against the code they come from.
 
 ## What is in it
 
@@ -71,8 +71,9 @@ calibration.
 ## The rules
 
 - **Pure functions.** No database, no network, no clock: the time is always an
-  argument. Whatever needs I/O stays in Limen.
-- **Calibration is a parameter.** No threshold, weight or time constant has a
+  argument. Whatever needs I/O stays in Limen. The one file read is the
+  calibration, from the folder the application names.
+- **Calibration is not shipped.** No threshold, weight or time constant has a
   default here unless it switches something off. The values belong to whoever
   measured them, and Limen keeps them in its configuration.
 - **Not measured is not zero.** `None` stays `None`: a burnt perimeter with no
@@ -94,25 +95,63 @@ calibration.
 - **Records.** Landslides and assessments travel between packages as
   `opendata-record/v2`, the schema `egms-client` publishes.
 
+## The scoring engines
+
+Limen's engines live here since 0.2.0, as they were in Limen: the same code
+and the same tests, so the same numbers.
+
+| Package | What it holds |
+|---|---|
+| `limen_core.models` | what an engine reads and gives back: the features of a cell, the score with its breakdown, the hazards |
+| `limen_core.scoring` | the landslide, flood and wildfire engines, their factors, and the schema of their calibration |
+| `limen_core.cascades` | what one hazard does to another: a fire and the flood after it, three hazards on one municipality |
+
+**The calibration stays with the application.** The engines read thresholds,
+weights and class cut-offs from YAML files, and this package ships none: the
+numbers belong to whoever measured them. Name the folder once:
+
+```python
+from limen_core import calibration
+from limen_core.scoring import score
+
+calibration.use(
+    "/path/to/config"
+)  # hazards/landslide.yaml, flood.yaml, wildfire.yaml, cascades.yaml
+result = score(bundle)  # a CellFeatureBundle in, a RiskScore out
+```
+
+or set `LIMEN_CALIBRATION_DIR`. A loader given an explicit path looks nowhere
+else.
+
+What did **not** come: the choice of the engine from Limen's settings, and the
+machine-learning engine with its model registry. They are wiring, and they
+stay in Limen.
+
+The moved code keeps Limen's names, some of them Italian, and uses pydantic.
+It will be cleaned up a piece at a time; until then the two styles sit side
+by side, and where a moved module and a rewritten one say the same thing
+(`scoring.seismic_decay` and `seismic`, `scoring.wildfire.confronto` and
+`agreement`) a test checks that they give the same numbers.
+
 ## Where it stands
 
-Done: `seismic`, `post_fire`, `agreement`.
+Done: the engines (`models`, `scoring`, `cascades`), and the joins `seismic`,
+`post_fire`, `agreement`.
 
-Next, in the order Limen needs them:
+Next:
 
-1. the landslide join: hourly rain (a `RainSource`), a threshold, the
-   earthquake and the fire as modifiers of it, for one place and one instant;
-2. the wildfire join: a computed index next to the official one by place and
-   day, and the fire seen by satellite inside its perimeter;
-3. the flood join: the forecast peak with how far to trust it;
-4. the scoring engines and the cascades, with their calibration schema.
+1. Limen takes its engines from here, and its own copies go;
+2. the moved modules that have a twin call it, and the ones a library already
+   covers call the library (`scoring.wildfire.climatology` is `fwi-chain`'s);
+3. the joins that are still in Limen: rain with a threshold for one place and
+   one instant, a fire seen by satellite inside its perimeter, a forecast peak
+   with how far to trust it.
 
-The versions of the libraries it will pin are those released on 28 November
-2026 or later: dpc-radar 0.6, ispra-idrogeo 0.14, rainfall-thresholds 0.4,
-fwi-chain 1.1, effis-client 0.2, firms-client 0.10, glofas-ewds 0.3,
-copernicus-ems 0.11, ingv-shakemap 0.3, egms-client 0.10. Today no module
-needs one: they take plain numbers. A library comes in as a pinned extra with
-the first module that uses its types.
+It depends on pydantic, PyYAML and `rainfall-thresholds` 0.5. The other
+libraries come in, pinned, with the first join that uses their types; those
+released on 28 November 2026 are dpc-radar 0.6, ispra-idrogeo 0.15,
+fwi-chain 1.2, effis-client 0.3, firms-client 0.10, glofas-ewds 0.3,
+copernicus-ems 0.12, ingv-shakemap 0.3, egms-client 0.11.
 
 ## Develop
 

@@ -1,0 +1,413 @@
+# Flood hazard configuration (issue #63).
+#
+#     score = suscettibilità × max(pluviale, fluviale)
+#
+# Un massimo, non una somma: i due sono modi diversi perché la stessa cella
+# finisca sott'acqua, e una cella non è più allagata perché potrebbero
+# accadere entrambi — conta il peggiore, che è quello su cui un operatore
+# deve pianificare.
+#
+# La suscettibilità viene dal mosaico idraulico ISPRA, già ingerito in
+# `flood_hazard_subdiv` e normalizzato per cella in `flood_hazard_norm`: è il
+# layer che il progetto ha in casa da più tempo, e qui smette di essere solo
+# il componente H del motore frane per diventare la base di un pericolo suo.
+
+model_version: "flood-v1.4.0"
+
+susceptibility:
+  # Una cella fuori dalle zone mappate. Non zero: il mosaico copre i bacini
+  # ufficialmente studiati, e "non studiato" non vuol dire "non allagabile".
+  # Abbastanza basso da non far arrivare in classe alta una cella non mappata
+  # con la sola pioggia, abbastanza alto da non farla sparire dalla mappa.
+  unmapped: 0.15
+  # Sotto questa soglia la cella è terra asciutta e il motore va a zero: un
+  # crinale non si allaga, qualunque pioggia faccia.
+  floor: 0.05
+
+# Classe idraulica modulata dalla quota sul fondo valle (#469) — PRONTA, NON
+# ATTIVA. Il mosaico dà a una cella la classe più grave dei poligoni che la
+# toccano: in Calabria il 98 % delle celle è P3. Dentro le aree P3 le celle
+# allagate negli eventi EMS stanno in mediana 4 m sopra il punto più basso
+# entro ~3 km, quelle rimaste asciutte 15 m (AUC 0,751 contro 0,704 della
+# frazione d'area). Backtest-flood del 2026-11-08 (previsione come emessa, solo
+# ramo pluviale, 9 regioni): con cut_m 52 e unmapped_above_m 172 le celle
+# allagate colte passano da 1.358 a 1.353 e le allerte calano del 9,5 %
+# (Molise −55 %, Puglia −51 %, Sardegna −26 %). 52 e 172 m sono il 95° e il
+# 99° percentile delle celle P3 allagate: tarati sulla stessa verità, quindi
+# ottimisti, e su pianure — nelle regioni collinari del Sud il 10-15 % delle
+# celle allagate sta sopra il taglio. Attivarlo cambia anche dei tetti: una
+# P3 sopra cut_m vale al più 0,6, quindi «molto alto» (0,70) diventa
+# irraggiungibile lì; una P2 sopra cut_m resta al più «moderato», e a 0,4 non
+# passa il gate degli avvisi sotto «alto» (alerts.min_predisposition 0,5), che il backtest
+# applica come gli avvisi spediti. Sulle fiumare la quota sul fondo misura anche la discesa lungo
+# l'asta (3 % ≈ 90 m in 3 km): l'alveo nel tratto medio-alto può superare il
+# taglio. Si attiva (con un nuovo model_version) solo dopo un backtest con il ramo fluviale,
+# a livello «alto» e «moderato», con i tagli validati lasciando fuori una
+# regione alla volta, e una verità calabrese (GFM). Dettagli nella issue #469.
+#
+# terrain:
+#   cut_m: 52.0
+#   class_step: 0.2
+#   min_norm: 0.4
+#   unmapped_above_m: 172.0
+
+pluvial:
+  # Soglia intensità-durata per l'allagamento. Stessa meccanica della soglia
+  # di Caine e numeri suoi: la pioggia che satura un versante non è quella
+  # che riempie un alveo.
+  #
+  # **La finestra è 72 h e i numeri sono per 72 h.** Non è un dettaglio: il
+  # segnale disponibile è l'accumulo previsto a 72 h (`DynamicInputs.
+  # flood_forecast_rain_72h_mm`, condiviso con il componente H delle frane), e
+  # confrontarlo con soglie calibrate su 24 h farebbe scattare il trigger su un
+  # autunno normale. Il workflow legge `window_hours` e va a prendere
+  # esattamente quella finestra, così le due cose non possono divergere.
+  #
+  # **Ritarati sul truth set** (#64), non scelti a naso. I primi numeri
+  # (80-250 mm) erano fuori dall'ordine di grandezza del fenomeno: una cella
+  # con suscettibilità 0,80 — la mediana di quelle realmente allagate —
+  # doveva vedere ~176 mm/72 h per entrare in classe alta, e solo il 4,8%
+  # delle celle allagate ne ha visti almeno 150. Il 95% dei mancati era
+  # garantito dalla taratura, prima di qualunque considerazione sul modello.
+  #
+  # Derivazione, su 1.999 celle allagate e 24.993 celle osservate e asciutte
+  # (Emilia-Romagna e Toscana, perimetri Copernicus EMS 2023-2025, pioggia
+  # dall'archivio Open-Meteo):
+  #
+  #   pioggia 72 h (mm)   p10    p25    p50    p75    p90
+  #   allagate           45,7   63,7   86,2  104,8  126,6
+  #   asciutte           35,0   48,4   72,9  107,5  158,1
+  #
+  # `threshold_mm` = 40, appena sotto il p10 delle allagate, così gli eventi
+  # veri stanno sulla rampa e non sotto il suo piede. `saturation_mm` = 120
+  # risolve (86,2 − 40) / (S − 40) = 0,45 / 0,80, cioè mette la cella allagata
+  # mediana esattamente sul confine della classe alta alla suscettibilità
+  # mediana delle allagate. Nessun parametro libero: due percentili e un
+  # cutoff di classe.
+  #
+  # **Quello che questa taratura non può fare, e va detto.** Le due
+  # distribuzioni si sovrappongono quasi del tutto, e sopra i 120 mm sono le
+  # celle *asciutte* a superare la soglia più spesso (19,4% contro 11,1%).
+  # Dentro l'impronta di un'alluvione ha piovuto su tutti allo stesso modo:
+  # quel che decide quali celle finiscono sott'acqua è l'incanalamento, non
+  # l'accumulo locale. Nessun valore di queste due soglie separa le une dalle
+  # altre, e cercarlo sarebbe adattarsi al rumore. Il FAR resta alto per
+  # questo motivo, non per la scelta dei numeri: servirebbe un segnale di
+  # routing (quota sul reticolo idrografico più vicino, o le classi di tempo
+  # di ritorno del mosaico usate come tali), che oggi non c'è.
+  #
+  # Esito misurato (Emilia-Romagna, replica `issued`, finestra dal 2024-09-04,
+  # stesso filtro sui nodi senza corso d'acqua):
+  #
+  #                   hit rate   tasso base   rapporto   FAR   preavviso
+  #   80-250 mm            4%         0,3%      12,4x    94%       22 h
+  #   40-120 mm           77%         7,3%      10,6x    79%       50 h
+  #
+  # Il gate sull'hit rate passa, quello sul FAR resta fallito. Era il
+  # risultato atteso: la taratura ha rimesso le soglie nell'ordine di
+  # grandezza del fenomeno, la discriminazione non può darla.
+  threshold_mm:  40.0
+  saturation_mm: 120.0
+  window_hours:  72
+
+  # Soglie relative al clima del nodo: provate e **non accese** (7 ottobre 2026).
+  #
+  # A Trieste 105 mm in tre giorni capitano circa una volta l'anno (ERA5
+  # 2016-2025), e con 40 → 120 mm davano «molto alto» a un autunno ordinario
+  # mentre il bollettino regionale non dava allerta. La prova: soglia = il
+  # percentile locale delle somme a 72 ore che 40 mm rappresentano nelle
+  # regioni di taratura (0,965 sui 464 nodi di Emilia-Romagna e Toscana),
+  # saturazione allo stesso rapporto 120/40, mai sotto 40 mm. Backtest
+  # `issued` contro i perimetri Copernicus EMS (`LIMEN_BACKTEST_FLOOD_SOGLIE`):
+  #
+  #                    hit rate        tasso base      FAR
+  #   Emilia-Romagna   76,8 → 76,8 %   7,25 → 7,25 %   invariato
+  #   Lombardia        73,3 → 63,7 %   6,74 → 5,36 %   40,7 → 36,0 %
+  #   Toscana           5,6 →  0,0 %   0,31 → 0,00 %
+  #   altre sei        invariate (soglia al minimo di 40 mm)
+  #
+  # Meno segnali a vuoto, ma alluvioni vere perse in Lombardia e Toscana: il
+  # criterio era «senza perderne», e non passa. Il codice resta (blocco
+  # `local`, `PluvialLocalBlock`), la climatologia pure, e serve già a dire
+  # in pagina quanto è rara una pioggia nel suo luogo. Per riaccenderle basta
+  # questo blocco:
+  #
+  #   local:
+  #     threshold_level:  0.965
+  #     saturation_ratio: 3.0
+  #     floor_mm:         40.0
+
+  # **La pioggia già caduta conta (#199).** La finestra comincia adesso, quindi
+  # un nubifragio in corso esce dalla previsione mentre cade: a Melito di Porto
+  # Salvo, la mattina del 10 ottobre 2026, la previsione dava 20 mm e il radar
+  # ne aveva misurati 152 nelle 24 ore. La cumulata «Merging» del DPC (radar
+  # corretto con i pluviometri, 1 km) delle ultime `hours` ore sostituisce la
+  # previsione su quella parte della finestra, e vale il massimo fra le due
+  # letture: pioggia = max(prevista 72 h, osservata 24 h + prevista 48 h).
+  #
+  # Replica sul motore, celle intere d'Italia, fra il caso «osservata + 0» e
+  # «osservata + 2/3 della prevista» (la prevista a 48 h non era salvata):
+  #
+  #                          prevista  radar   oggi   con il radar
+  #   Melito P.S., 10/10 06Z    20 mm  152 mm  0,00   0,79 (100% ≥ moderato)
+  #   Bagaladi, 10/10 06Z       20 mm  112 mm  0,00   0,80
+  #   Anzio, 9/10 12Z           50 mm   59 mm  0,11   0,39-0,64
+  #   Napoli, 9/10 12Z          42 mm   76 mm  0,23   0,69-0,80
+  #   Lipari, 10/10 06Z         48 mm   24 mm  0,05   invariato
+  #
+  # Nei giorni calmi (1, 4, 6 ottobre) la quota d'Italia ≥ moderato non si
+  # muove (+0,01 punti al massimo); nei due istanti dell'evento passa da 0 a
+  # 0,2-0,9%. Lipari resta mancata: il radar non ha visto il nubifragio. I
+  # 7.348 mm in 24 h dell'11 ottobre non erano un pixel isolato ma la cima
+  # della campana corrotta delle :30 (limen#429): la mediana 3×3 non li toglie,
+  # li toglie il controllo contro il fotogramma precedente (`observed.max_step_mm`).
+  observed:
+    hours: 24
+    max_age_minutes: 90
+    # Due cumulate a 24 ore emesse a 30 minuti di distanza differiscono della
+    # pioggia entrata meno quella uscita dalla finestra: mai più di una
+    # mezz'ora di pioggia. 150 mm sta sopra i massimi italiani su 30 minuti;
+    # il guasto del 9-11 ottobre 2026 muoveva i pixel di 900-20.000 mm fra
+    # un fotogramma e l'altro (#235). Oltre questo salto si giudica il
+    # fotogramma intero (#429, `RainGrid.check` di dpc-radar): se è lui ad aver
+    # aggiunto pioggia si usa quello di mezz'ora prima, altrimenti si tiene;
+    # meno di 5 pixel che saltano diventano «non misurato» — mai «asciutto».
+    max_step_mm: 150
+    # Gli usi del radar di dpc-radar 0.3.0 (#643), adottati SPENTI: ognuno si
+    # accende togliendo il commento, dopo la sua misura in docs/misure.
+    #
+    # Dove il radar vede male (mappa di affidabilità sotto min_reliability) una
+    # pioggia osservata sotto dry_mm non vale «asciutto» ma «non misurato»: il
+    # caso di Lipari del 10/10/2026, dove il radar non ha visto il nubifragio.
+    # blind:
+    #   min_reliability: 0.5     # RELIABLE_FROM di dpc-radar
+    #   dry_mm: 1.0
+    #
+    # La pioggia caduta giudicata contro il posto: il ramo pluviale vale almeno
+    # la rarità dell'osservata, 0 fino a from_years, 1 da full_years (scala
+    # logaritmica; climatologia del solo radar 2018-2025, tetto 50 anni).
+    # ACCESA dal 19/11/2026 (flood-v1.4.0), decisione del curatore. Misura su 27
+    # eventi e 45 giorni (docs/misure/misura_radar_2026-10-05_2026-11-18.md):
+    # la pioggia caduta entro 5 km passa i 2 anni nel 44 % degli eventi contro
+    # il 2,0 % delle celle-giorno qualunque, i 20 anni nel 22 % contro lo 0,4 %.
+    # Non misurato ancora: quanto aggiunge rispetto alla soglia in mm e quanto
+    # alza il carico di comuni-giorno (#345).
+    rarity:
+      from_years: 2
+      full_years: 20
+    #
+    # La pioggia dei prossimi minuti dal radar spostato lungo il suo moto, al
+    # posto della prevista sul resto della finestra quando è maggiore. Vale
+    # un'ora o due: sposta la pioggia, non la fa crescere né nascere.
+    # nowcast:
+    #   minutes: 60
+    #   max_age_minutes: 15     # un SRI più vecchio parla di minuti già passati
+
+  # Suolo già saturo ⇒ la stessa pioggia scorre invece di infiltrarsi.
+  wet_soil: 0.35
+  # Suolo completamente asciutto: la prima pioggia se la beve il terreno.
+  dry_soil_factor: 0.45
+
+fluvial:
+  # Portata prevista rapportata alla **piena ordinaria del nodo stesso**
+  # (GloFAS via Open-Meteo: picco dei prossimi 7 giorni / q90 della sua serie
+  # giornaliera su due anni).
+  #
+  # Le soglie dei periodi di ritorno GloFAS v4 (2/5/20 anni) sono state
+  # misurate contro questo rapporto il 2026-11-08 (#522): stessa AUC (0,952
+  # contro 0,953 sulle alluvioni EMS 2023-2024 di Emilia-Romagna e Toscana),
+  # +4,9 punti a parità di carico. Non abbastanza per sostituirlo senza un
+  # backtest sul percorso della previsione.
+  #
+  # **Il denominatore è cambiato (#108), e con esso le due soglie.** Prima era
+  # la media dei 31 giorni precedenti, che rende il numero incomparabile fra
+  # corsi d'acqua di taglia diversa: il rapporto esplode sui rigagnoli (62,0
+  # su un fosso dove i fiumi veri stavano a 1,25). La toppa era scartare i
+  # nodi il cui deflusso di base stesse sotto il 10 % del massimo dell'AOI, e
+  # in Emilia-Romagna il 10 % del Po vale 186 m³/s: restavano 4 nodi su 105, e
+  # Lamone, Senio e Montone — i fiumi esondati nel 2023 e nel 2024 — erano fra
+  # gli scartati. Il ramo fluviale era spento proprio dove serviva.
+  #
+  # Misurato su GloFAS 2023-2024, reticolo a 0,2°, quota di giorni-nodo sopra
+  # la soglia di normalità per classe di portata media:
+  #
+  #   classe (m³/s)     <0,5   0,5-2   2-20   20-200   >200
+  #   picco/media 31 g   43%     41%    41%      41%    30%
+  #   picco/q90 del nodo 13%     12%    12%      11%     2%
+  #
+  # Col vecchio denominatore la soglia scattava su due giorni su cinque in
+  # **ogni** classe: un fosso e il Reno erano indistinguibili, ed è per questo
+  # che serviva un filtro. Col percentile del nodo la quota è omogenea e
+  # dieci volte più bassa sui grandi fiumi, che è il comportamento atteso: il
+  # Po supera la sua piena ordinaria di rado. Il filtro non serve più.
+  #
+  # Derivazione delle due soglie, stesso metodo del ramo pluviale — due
+  # percentili e un cutoff di classe, nessun parametro libero. Su 75.109
+  # giorni-nodo in Emilia-Romagna e 51 giorni-nodo di alluvione vera in
+  # Romagna (16-17 maggio 2023, 19 settembre 2024):
+  #
+  #   picco/q90          p10    p50    p75    p90    p99
+  #   giorni qualunque  0,07   0,40   0,90   1,63   4,49
+  #   giorni di piena   1,66   6,39   8,05   8,29  10,15
+  #
+  # `normal_ratio` = 1,6, appena sotto il p10 dei giorni di piena (1,66) e
+  # sopra il p90 dei giorni qualunque (1,63): gli eventi veri stanno sulla
+  # rampa, l'ordinario sotto il suo piede. `saturation_ratio` risolve
+  # (6,39 − 1,6) / (S − 1,6) = 0,45 / 0,80, cioè mette il giorno di piena
+  # mediano sul confine della classe alta alla suscettibilità mediana delle
+  # celle allagate: S = 10,1 → 10,0.
+  normal_ratio:     1.6
+  saturation_ratio: 10.0
+
+  # Come si misura la piena ordinaria di un nodo. Il q90 e non il massimo: il
+  # massimo di due anni è un singolo evento, e rapportarsi a quello direbbe
+  # "tutto normale" fino alla ripetizione della peggiore piena del biennio.
+  # Due anni e non uno: sotto un ciclo stagionale completo il percentile
+  # racconta la stagione in cui è stato calcolato.
+  reference_percentile:  0.90
+  reference_window_days: 730
+
+pluvial_susceptibility:
+  # La suscettibilità del ramo **pluviale**, separata dalla mappa dei fiumi
+  # (#198). Il mosaico ISPRA dice dove esce un fiume; un nubifragio allaga
+  # strade e sottopassi anche lontano da un alveo. Moltiplicare la pioggia per
+  # la mappa dei fiumi spegneva proprio il flash flood urbano: Anzio, 9 ottobre
+  # 2026, 92 mm previsti, trigger pluviale 0,53, cella fuori mappa a 0,15,
+  # punteggio 0,08 («nessuno»).
+  #
+  # Solo per le celle **fuori mappa**: si parte dal valore di ripiego
+  # (`susceptibility.unmapped`) e si sale verso `max` quanto più la cella è
+  # costruita (`imperviousness_norm / impervious_full`, fino a 1) e piana
+  # (`1 − pendenza / flat_slope_deg`, fino a 0). Dove la mappa ISPRA c'è resta
+  # lei l'autorità; il ramo fluviale non cambia.
+  #
+  # Misurato in due modi:
+  #
+  # * truth set Copernicus EMS, Lombardia (17% delle celle allagate fuori
+  #   mappa), previsione come fu emessa: colpite 73% → 80% (244 → 266 su 333),
+  #   tasso di base 7% → 8%, falsi allarmi 41% → 43%, rapporto 10,9 → 10,5.
+  #   Estendere il termine anche alle celle mappate in città arrivava all'82%
+  #   ma con falsi allarmi al 49%: per questo resta fuori mappa;
+  # * punteggi reali del 7-10 ottobre 2026 contro i bollettini DPC (1,25
+  #   milioni di celle-giorno): celle almeno moderate in zona arancione
+  #   1,35% → 1,66%, in zona verde 0,90% → 0,99%; Anzio 0,08 → 0,34.
+  #
+  # Il truth set EMS non contiene nubifragi urbani: quando ce ne sarà uno,
+  # questi tre numeri vanno ritarati su quello.
+  max: 0.8
+  impervious_full: 0.3
+  flat_slope_deg: 15.0
+
+# SPENTO (#420): NO-GO dell'8/11/2026, da accendere solo dopo
+# `limen backtest-flood` contro main, e accenderlo alza il model_version. Il dato si
+# carica comunque (`limen water-wetness-fetch`, passo `water_wetness` del
+# bootstrap), così la misura si può rifare in ogni momento.
+#
+# water_wetness:
+  # Dentro la mappa ISPRA le classi sono tre, e migliaia di celle hanno la
+  # stessa suscettibilità. L'HRL WaterWetness 2018 di Copernicus (immagini
+  # 2009-2015) dice in quali l'acqua si è vista solo per una parte dell'anno:
+  # golene, greti, piane che si allagano. È quello che distingue, a parità di
+  # classe, le celle che l'acqua la tengono davvero (#420).
+  #
+  #   fattore = min_factor + (max_factor − min_factor) · min(temp / full, 1)
+  #   suscettibilità = min(1, classe ISPRA × fattore)
+  #
+  # `temp` = quota della cella con acqua o umido temporanei (classi 2 e 4)
+  # sui pixel classificati. **Solo per le celle mappate**: fuori la
+  # suscettibilità resta quella di ripiego e la #198.
+  #
+  # Misura del 2026-11-08, verità EMS 2023-2026, 28.837 celle nei nodi in cui
+  # EMS ha osservato qualcosa, 2.632 allagate, il 99 % dentro un'area PAI.
+  # Osservate/attese dentro PAI per quota di temporaneo, a parità di nodo
+  # meteo × fascia di quota:
+  #
+  #   temporaneo     0     0-1 %   1-5 %   5-15 %   > 15 %
+  #   O/A          0,42    0,71    0,93    1,07     1,23
+  #
+  # * `full` = 0,15: sopra il 15 % la curva è piatta.
+  # * `min_factor` è scelto perché la suscettibilità media delle 129.104
+  #   celle mappate resti la stessa: il termine riordina, non alza il carico.
+  # * AUC dentro nodo × quota, classe PAI → classe PAI con il termine:
+  #   Emilia-Romagna 0,606 → 0,671, resto d'Italia 0,677 → 0,771.
+  #
+  # Fuori dalla mappa EMS ha visto solo 31 celle allagate: non si misura
+  # niente, ed è per questo che il termine non le tocca. Una cautela: EMS e
+  # WaterWetness vedono entrambi l'acqua dal satellite, quindi una parte del
+  # guadagno può essere che vedono meglio gli stessi posti (gli anni però non
+  # si sovrappongono). La promozione dipende da `limen backtest-flood` contro
+  # `main` a parità di carico.
+  #
+  # Senza `LIMEN_WATER_WETNESS_RASTER` la colonna resta NULL e il motore si
+  # comporta come la v1.3.0.
+#   full: 0.15
+#   min_factor: 0.925
+#   max_factor: 1.25
+
+imperviousness:
+  # Suolo impermeabilizzato: amplifica **solo** il ramo pluviale. Il cemento
+  # non fa crescere un fiume, fa scorrere la stessa pioggia invece di
+  # lasciarla infiltrare — è il meccanismo del flash flood urbano.
+  max_multiplier: 1.6
+
+# Cutoff di classe. Più stretti in alto rispetto alle frane: un allagamento è
+# un evento a soglia — o l'acqua esce dall'alveo o non esce — quindi la fascia
+# alta deve scattare prima di quanto farebbe una scala lineare.
+classes:
+  none:      [0.00, 0.10]
+  low:       [0.10, 0.25]
+  moderate:  [0.25, 0.45]
+  high:      [0.45, 0.70]
+  very_high: [0.70, 1.00]
+
+# Avvisi sotto «Alto» (#477): la cella avvisa solo se la sua suscettibilità
+# idraulica (la classe del mosaico ISPRA normalizzata, o `unmapped` fuori
+# mappa) arriva a questa soglia. Era ALERT__MIN_STATIC_S, unica per tre pericoli.
+# Misura del 2026-11-09: a 0,5 passa il 38 % delle celle d'Italia e il 95,7 %
+# delle celle allagate EMS (0,3: 42 % / 97 %; 0,7: 30 % / 78 %): qui il gate
+# separa bene.
+alerts:
+  min_predisposition: 0.5
+
+pc_alert:
+  none:      verde
+  low:       verde
+  moderate:  gialla
+  high:      arancione
+  very_high: rossa
+
+# Gate §2.5 per il backtest alluvione (#64), verificati da `limen
+# backtest-flood` contro i perimetri allagati osservati di Copernicus EMS.
+#
+# Gli stessi numeri delle frane su hit rate e FAR, perché la domanda è la
+# stessa e i due report devono poter stare accanto. Il **preavviso minimo** no:
+# 12 h invece di 18, perché un allagamento è un evento a soglia con
+# un'insorgenza rapida — la pioggia che riempie un alveo arriva in ore, non
+# nei giorni di pioggia antecedente che precedono una frana, e pretendere 18 h
+# scarterebbe come tardivi avvisi che un centro operativo usa benissimo.
+#
+# Una precisazione che cambia la lettura del FAR: qui il denominatore sono i
+# **giorni-cella osservati**, non tutte le allerte. Dentro una maschera di
+# osservazione EMS l'assenza di poligono allagato è un "non allagato"
+# osservato; fuori non è informazione, e quell'allerta è `non verificabile`,
+# non falsa. Misurato sul Piemonte prima di introdurre la distinzione: FAR
+# 100% con 10.021 avvisi contro 12 celle di verità, perché EMSR800 aveva
+# mappato 0,3 km². Un FAR calcolato su tutte le allerte non misura il modello,
+# misura quanto ha guardato il satellite.
+calibration:
+  s_vs_ispra_correlation_min: null
+  backtest:
+    hit_rate_min:            0.70
+    far_max:                 0.30
+    lead_time_hours_min:     12.0
+
+# Priorità degli alert (non scoring). Un allagamento colpisce ciò che sta in
+# basso e vicino: le stesse bande degli altri pericoli, senza il termine WUI
+# che ha senso solo per il fuoco.
+exposure:
+  urban_here:    1.0
+  urban_near:    0.5
+  road_strong_m: 250.0
+  road_medium_m: 1000.0
+  rail_strong_m: 250.0
+  rail_medium_m: 1000.0

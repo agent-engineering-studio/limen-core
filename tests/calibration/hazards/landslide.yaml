@@ -1,0 +1,464 @@
+# Regional thresholds & deterministic-scoring parameters for Limen V1.
+#
+# This file is the SINGLE SOURCE OF TRUTH for every numeric knob in the
+# deterministic scoring engine. The engine reads it via
+# `limen.core.scoring.regional_thresholds.load_regional_thresholds` and
+# validates it through the matching Pydantic schema. Changing a value
+# here changes engine output; there are no hard-coded constants in the
+# scoring code (one of the acceptance criteria).
+#
+# References (per project doc §2.4 / §2.5):
+#   * Caine 1980 — Power-law rainfall I/D threshold for shallow landslides
+#   * Brunetti et al. 2010, Peruccacci et al. 2017 — Italian regional
+#     calibration of Caine parameters
+#   * Melillo et al. 2018 — Rainfall-event reconstruction
+#   * Kohler & Linsley 1951 — Antecedent precipitation index decay
+
+model_version: "limen-deterministic-v1.1"
+
+# Top-level component weights for the final risk = sum(w_i · component_i).
+weights:
+  static:    0.35   # w_S
+  meteo:     0.40   # w_M
+  seismic:   0.15   # w_E
+  fire:      0.07   # w_F
+  hydrology: 0.03   # w_H (always 0 in V1; reserved for V1.5+)
+
+# Sub-weights inside S(c) (static, time-invariant).
+# GeoServer is the authoritative source for the static inputs (IFFI landslide
+# inventory + PAI hazard) and the DTM feeds `slope`. ISPRA susceptibility is
+# no longer an input (not served by GeoServer), so `susc_ispra` is 0 and its
+# former 0.30 weight is redistributed proportionally onto IFFI + slope + PAI.
+static:
+  weights:
+    susc_ispra:      0.00
+    iffi_density:    0.375
+    slope:           0.30
+    pai:             0.225
+    litho_weight:    0.10
+  # Slope (degrees) is normalised by a piecewise-linear ramp from 0° to a
+  # cap value; above the cap, the term saturates at 1.
+  slope_saturation_deg: 45.0
+  # IFFI-density saturation: features-within-500 m at which the IFFI term
+  # reaches 1.0. Balances recall vs discrimination on the ITALICA ground
+  # truth: at 8 the gauge-rain recall stays 72% (>70% target) while cells
+  # below it discriminate, instead of every IFFI cell saturating at the old
+  # hard-coded 3.0 (which flattened S after the ~5x density-query fix).
+  iffi_density_saturation: 8.0
+  # Peso di suscettibilità per classe della Carta geolitologica d'Italia
+  # 1:500.000 (MASE), colonna `legenda_li`: etichetta intera, confronto
+  # esatto a meno di maiuscole e spazi. Una classe assente prende `default`.
+  # Misura del 2026-11-08 (#471), 311.874 celle e 4.873 frane datate:
+  # - FR = rapporto di frequenza delle frane IFFI nella classe (quota delle
+  #   frane IFFI / quota delle celle; 1 = come la media italiana);
+  # - la litologia pesa poco su S: l'AUC di S sulle frane datate è 0,729 con
+  #   questi pesi, 0,728 con tutte le classi a 0,5 e 0,725 con i pesi
+  #   ricavati da FR. Nessuna variante migliora S, quindi i valori restano
+  #   quelli in uso: le classi a 0,5 hanno la FR accanto come ragione scritta.
+  lithology:
+    default: 0.5
+    classes:
+      "Argille": 0.85                                          # FR 1,60
+      "Unita' prevalentemente flyschoidi, torbidi": 0.80        # FR 2,19
+      "Argilloscisti": 0.75                                     # FR 0,11 (eventi datati 2,07)
+      "Marne e marne calcaree": 0.70                            # FR 1,29
+      "Sabbie e conglomerati": 0.65                             # FR 0,90
+      "Alluvioni e terreni misti": 0.55                         # FR 0,24
+      "Calcari e dolomie": 0.30                                 # FR 0,96
+      "Calcari detritici ed organogeni tipo panchina": 0.30     # FR 0,11
+      "Complessi sedimentari caotici": 0.50                     # FR 2,60: il più franoso, neutro per la misura sopra
+      "Gessoso-solfifera, evaporiti": 0.50                      # FR 1,98
+      "Conglomerati, brecce e depositi clastici": 0.50          # FR 1,94
+      "Metamorfiti di vario grado": 0.50                        # FR 1,81
+      "Formazioni prevalentemente arenacee": 0.50               # FR 1,73
+      "Metamorfiti di medio grado": 0.50                        # FR 1,48
+      "Depositi glaciali": 0.50                                 # FR 1,36
+      "Ofioliti e pietre verdi": 0.50                           # FR 1,19
+      "Metamorfiti di basso grado": 0.50                        # FR 0,88
+      "Metamorfiti di alto grado": 0.50                         # FR 0,86
+      "Travertini": 0.50                                        # FR 0,47
+      "Rocce intrusive": 0.50                                   # FR 0,40
+      "Laghi e ghiacciai": 0.50                                 # FR 0,38
+      "Lave, piroclastiti ed ignimbriti": 0.50                  # FR 0,37
+      "Depositi eolici": 0.50                                   # FR 0,01
+
+# Sub-weights inside M(c, t) (meteo, time-varying).
+meteo:
+  weights:
+    caine:           0.45
+    api:             0.30
+    soil:            0.25
+
+# Caine power law I = α · D^(-β). Per macroregion (Italy).
+# RECALIBRATED (2026-07) against the e-ITALICA catalogue: a T5 lower-envelope
+# power-law fit (Peruccacci-style, 5th-percentile of log-residuals) over the
+# gauge-measured triggering (I, D) pairs — 5974 events nationally. Each
+# macroregion's threshold now sits below ~95% of its real triggering events
+# (the shipped Brunetti-2010 7.7/0.39 default left 36% of real landslides
+# BELOW threshold → caine≈0). β is steeper (~0.5–0.65) than the old 0.39.
+# Measured effect on the gauge-rain validation: ≥Moderate 46.6% → 63.0%,
+# High 0.2% → 2.7%. Calibration jobs can still override per-AOI.
+#
+# I numeri sono `rainfall_thresholds.ITALICA_T5`, cifra per cifra (#678): lo
+# stesso fit, e un test li confronta. Fino al 23/11/2026 erano arrotondati a
+# tre cifre, e il Nord era 6,370 / 0,512: fra 1 e 100 ore la curva si è mossa
+# al più dello 0,5 % in intensità (0,002 decadi di `caine_excess`).
+#
+# Valgono anche sulla pioggia del radar, e si sa quanto (#677, radar storico
+# 2018-2025, `limen misura-soglia-radar`): al pluviometro supera la curva il
+# 96 % delle frane di e-ITALICA, sul radar il 66 % (il 22 % al Centro), perché
+# sugli eventi d'innesco il radar legge 0,68 volte il pluviometro. Una curva
+# tarata sul radar non è stabile, e la mappa del bias di dpc-radar abbassa la
+# pioggia senza cambiare l'ordine: la curva resta questa e la correzione resta
+# fuori dall'innesco (decisione del curatore, 23/11/2026).
+caine:
+  # Event reconstruction (Melillo 2018-inspired): hours of no-rain that
+  # break an "event" into two events; minimum total mm to qualify as an
+  # event.
+  event_reconstruction:
+    no_rain_break_hours: 6
+    min_event_mm:        2.0
+    # Quale evento della finestra si confronta con la curva: `ultimo` (oggi) o
+    # `piu_forte` (rainfall-thresholds 0.2). Con `ultimo` un nubifragio seguito
+    # da sei ore asciutte e 2,5 mm di pioviggine dà eccesso zero. Resta
+    # `ultimo` finché il backtest delle dodici finestre della #122 non misura
+    # `piu_forte`.
+    scelta_evento: ultimo
+  # I-units: mm/h; D-units: h.
+  macroregions:
+    italy_default:
+      alpha: 7.193
+      beta:  0.5685
+    southern_italy:        # ITALICA T5, southern regions (Puglia..Sicilia)
+      alpha: 8.754
+      beta:  0.6449
+    central_italy:
+      alpha: 7.953
+      beta:  0.6085
+    northern_italy:
+      alpha: 6.400
+      beta:  0.5134
+
+# Antecedent Precipitation Index parameters.
+# Kohler-Linsley: API_t = k · API_{t-1} + P_t (we approximate with a
+# rolling sum at horizons 30/60/90 d). The factor is a logistic transform
+# of the standardised anomaly vs the per-cell monthly baseline.
+# Quale curva di Caine vale per quale AOI (#122). Finché questo blocco non
+# è esistito, `macroregion` restava al default in tutti e quattro i punti che
+# avrebbero dovuto impostarla: l'Italia intera girava su `italy_default` e le
+# tre tarature regionali del 2026-07 erano configurazione mai eseguita. In
+# Puglia e Basilicata la produzione pretendeva 45,6 mm/72 h dove la taratura
+# ne chiede 39,9, cioè allertava **meno** del prescritto.
+#
+# Il raggruppamento è quello con cui sono state fittate le curve sul catalogo
+# e-ITALICA, e **non** è l'ISTAT: Abruzzo e Molise stanno nel Centro. Rifacendo
+# il fit (pacchetto `rainfall-thresholds`, test `test_italy.py`) i valori di
+# `central_italy` e `southern_italy` tornano solo così; con Abruzzo e Molise
+# nel Sud il Sud darebbe α 8,36 / β 0,639. Fino al 2026-11 qui c'era l'ISTAT, e
+# le due regioni giravano su una curva fittata senza i loro eventi.
+# Un'AOI non elencata — una provincia, un bacino, una regione nuova — ricade
+# su `italy_default`, che è la curva prudente.
+# L'innesco è la cumulata relativa al nodo, non più Caine (#676, #656, dal
+# 25/11/2026, limen-deterministic-v1.1). La pioggia delle ultime 24 ore divisa
+# per il q999 della stessa cumulata al nodo ERA5 della cella (1995-2007,
+# `cell_static_factors.pioggia_riferimento_mm`, da `limen clima-pioggia`).
+# Sulle dodici finestre della #122 ordina i comuni meglio di Caine: con il
+# 10 % dei comuni-giorno in allerta coglie il 75 % dei comuni con una frana
+# contro il 51 % (verifica: 74 contro 42 %). Una cella senza riferimento
+# resta su Caine. Report in docs/misure/*_relativa-cancello-*.md.
+cumulata:
+  window_hours: 24
+  saturazione: 1.0
+  modo: sostituisce
+
+# Senza pioggia d'innesco il punteggio non supera Basso (#656): oggi lo
+# 0,35·S di un versante predisposto più l'umidità d'autunno lo portavano a
+# Moderato da soli, il 77 % dei comuni-giorno. Con il cancello il Moderato
+# scende sotto il 10 % e coglie il 74 % dei comuni con una frana. Il cancello
+# non chiude le celle senza riferimento, né quelle con sisma o sensore.
+cancello_innesco:
+  soglia: 0.6
+  tetto: 0.34
+
+macroregion_by_aoi:
+  northern_italy:
+    - it-piemonte
+    - it-valle-d-aosta
+    - it-liguria
+    - it-lombardia
+    - it-trentino-alto-adige
+    - it-veneto
+    - it-friuli-venezia-giulia
+    - it-emilia-romagna
+  central_italy:
+    - it-toscana
+    - it-umbria
+    - it-marche
+    - it-lazio
+    - it-abruzzo
+    - it-molise
+  southern_italy:
+    - it-campania
+    - it-puglia
+    - it-basilicata
+    - it-calabria
+    - it-sicilia
+    - it-sardegna
+
+api:
+  horizon_days:      30
+  decay_k:           0.95
+  sigmoid_sigma_mm:  60.0    # σ_API for the standardised anomaly
+  baseline:
+    # Without a per-node baseline (api_baseline_mm / api_sigma_mm in the
+    # bundle, #357) the anomaly is read against this national scalar and
+    # sigmoid_sigma_mm.
+    fallback_mm:     80.0
+    # Floor on a node's own σ: a southern July varies by a few mm over 30
+    # days, and an ordinary storm would read as a ten-σ anomaly.
+    sigma_min_mm:    20.0
+
+soil:
+  # Soil-moisture factor: sigmoid centred at sm_50 with steepness k.
+  # Source values are m³/m³ from Open-Meteo (0..1 range).
+  sigmoid_center:    0.30
+  sigmoid_steepness: 12.0
+
+# Dynamic flood forecast (issue #8): uplift the hydrology quota H when a flood
+# is FORECAST over a cell in an ISPRA hydraulic-hazard zone. Multi-source:
+#   pluvial  — forecast 72h rain (Open-Meteo forecast)
+#   fluvial  — river-discharge ratio vs normal (Open-Meteo Flood API / GloFAS)
+#   coastal  — sea surge / wave signal (Open-Meteo Marine API)
+# bonus = hazard_uplift · flood_hazard_norm · max(pluvial, fluvial, coastal).
+# Nessun forecast ⇒ bonus 0 ⇒ H puramente statico (byte-identico a V1). La
+# pericolosità statica ISPRA (Mosaicatura Idraulica / PGRA) resta la base che
+# scala l'uplift. Regionalizzato: pioggia "da piena" in Puglia ≠ Liguria.
+flood_forecast:
+  hazard_uplift:              0.5
+  discharge_ratio_center:     2.0    # portata prevista = 2× la normale stagionale
+  discharge_ratio_steepness:  0.8
+  macroregions:
+    italy_default:
+      center_mm:     90.0
+      steepness_mm:  35.0
+    southern_italy:
+      center_mm:     80.0
+      steepness_mm:  30.0
+    central_italy:
+      center_mm:     95.0
+      steepness_mm:  35.0
+    northern_italy:
+      center_mm:    110.0
+      steepness_mm:  40.0
+
+# Rain floor (issue #20): a SECOND, more permissive Caine I/D envelope that
+# BYPASSES the susceptibility tier. It's a correctness property, not a tuning
+# knob: a national EWS must never miss an exceptional rain event on a cell
+# catalogued as low-susceptibility (usually because the IFFI inventory is
+# incomplete, not because the slope is stable). Any cell whose rainfall crosses
+# this floor is scored by the MultiFactorScoringEngine regardless of tier.
+#
+# `alpha`/`beta`: T2 lower envelope (2nd-percentile of log-residuals) per
+# macroregion — below the operational T5 in `caine.macroregions.*`, so it
+# "rescues" more events. Current values are ~0.6·α_T5 placeholders: re-fit on
+# e-ITALICA exactly like the T5 caine block; calibration can override per-AOI.
+# `wetness_min`: the floor is CONDITIONED on antecedent wetness (the soil-
+# moisture 0–7 cm sigmoid, same `soil` block). A dry cell is NOT rescued at the
+# same rainfall as a saturated one — no flat mm floor. Regionalised for the
+# same reason the caine thresholds are (extreme rain in Puglia is ordinary in
+# Liguria or on the Alps).
+rain_floor:
+  wetness_min: 0.5
+  macroregions:
+    italy_default:
+      alpha: 4.30
+      beta:  0.568
+    southern_italy:
+      alpha: 5.25
+      beta:  0.645
+    central_italy:
+      alpha: 4.75
+      beta:  0.608
+    northern_italy:
+      alpha: 3.80
+      beta:  0.512
+
+# Rain-on-snow amplification (additive M bonus, baseline-preserving).
+# With a standing snowpack (>= ros_min_depth_m), rain over the last 24 h
+# loads the pack and adds melt water — a documented Alpine/Apennine
+# landslide trigger the engine previously ignored. The factor ramps to 1
+# at ros_rain_scale_mm of 24h rain and adds at most `weight` to M.
+# No snowpack => factor 0 => scores identical to the pre-snow engine.
+snow:
+  ros_min_depth_m:   0.05
+  ros_rain_scale_mm: 30.0
+  weight:            0.15
+
+# Seismic decay.
+seismic:
+  tau_days:           2.0
+  min_magnitude:      3.5
+  lookback_days:      7
+  pga_threshold_g:    0.05      # 0.05 g threshold per §2.4
+  pga_scale_g:        0.05      # σ in the sigmoid
+  # Sotto questa PGA (ShakeMap INGV, dopo il decadimento) la cella non è stata
+  # scossa abbastanza da contare (#284): ~MMI V, «avvertito forte». Non si
+  # salva in `seismic_pga_cella`, ed E vale 0; da qui la sigmoide è riscalata
+  # per partire da 0, senza gradino. Backtest #287 (sequenza 2016-17, Marche e
+  # Abruzzo, `LIMEN_BACKTEST_SISMICA=shakemap`): con E nessuna frana colta in
+  # più su 40, e le ore-cella in allerta ×23 nelle Marche, +25 % in Abruzzo.
+  # `SCHEDULER__ENABLE_INGV_SYNC` resta spento: E costa senza un beneficio
+  # misurabile con il catalogo che abbiamo (ITALICA è solo da pioggia).
+  pga_min_g:          0.02
+
+# Post-fire window.
+post_fire:
+  peak_months:        6.0
+  curve_denominator: 50.0
+  window_months_max: 24.0
+
+  # Severità del bruciato dalla potenza radiativa FIRMS (#67). Prima, un
+  # incendio di chioma severo e una bruciatura di stoppie amplificavano il
+  # rischio frana allo stesso modo: la campana guardava solo il tempo
+  # trascorso. Il dNBR sarebbe la misura giusta ma il suo endpoint richiede
+  # una richiesta manuale, quindi `fetch_dnbr` è rimasto uno stub.
+  #
+  # **Si usa la densità di FRP, non la somma.** Misurato su 2.419 perimetri
+  # EFFIS italiani 2012-2024 con hotspot dentro:
+  #
+  #     correlazione con area_ha:   somma FRP 0,63   densità FRP 0,26
+  #
+  # La somma di FRP è in gran parte un indicatore di *dimensione* del rogo, e
+  # usarla come severità direbbe che un incendio grande è per definizione
+  # severo. La densità (somma / area) è un'intensità media, che è ciò che il
+  # dNBR misura.
+  #
+  # Rampa ancorata alla distribuzione misurata della densità:
+  #     p10 0,076   p25 0,146   p50 0,273   p75 0,489   p90 0,881   max 13,6
+  # `frp_floor` = p10 e `frp_saturation` = p90: sotto il decile più debole la
+  # severità è 0, dal decile più intenso in su è 1. Nessun parametro libero.
+  frp_floor_mw_per_ha:      0.08
+  frp_saturation_mw_per_ha: 0.88
+
+  # Quanto la severità può attenuare la campana:
+  #     F *= severity_floor + (1 - severity_floor) * severity
+  #
+  # A 0,5 il rogo meno intenso conserva metà dell'amplificazione, quello
+  # mediano il 62%, e dal p90 in su resta 1,0 — cioè il comportamento di
+  # prima.
+  #
+  # **Questo numero è un giudizio, non una misura, e va detto.** Servirebbe un
+  # truth set di frane post-incendio per tararlo, e non è assemblabile: le
+  # frane innescate da pioggia su suolo percorso dal fuoco sono rare, e in
+  # questo deployment `landslide_events` non ha eventi con un perimetro
+  # EFFIS entro due anni e 2 km.
+  #
+  # È accettabile come giudizio per una ragione strutturale: il moltiplicatore
+  # è ≤ 1 per costruzione, quindi la severità può solo **attenuare** un
+  # allarme, non inventarne uno. Con `severity_floor: 1.0` la modulazione è
+  # disattivata e il fattore F torna esattamente quello di prima.
+  severity_floor: 0.5
+
+# V1.5 — Kinematic component K (per §2.9). Only contributes when a
+# calibrated displacement sensor is present in the bundle's
+# `sensor_features`. Defaults are conservative literature values for
+# slow-moving landslides; per-site calibration via per-cell metadata
+# can override at runtime.
+kinematic:
+  v_threshold_mmd:        5.0     # mm / day — velocity at sigmoid centre
+  sigma_v:                3.0     # mm / day — sigmoid steepness
+  acceleration_alarm_mmd2: 2.0    # mm / day² — hard escalation
+  inverse_velocity_alarm:  0.10   # days / mm — Fukuzono failure proxy
+  weights:
+    k:                    0.20    # share of the final score when K is active
+
+# Final classification cutoffs. Inclusive lower bound, exclusive upper
+# bound, except for the final class which is inclusive on both sides.
+classes:
+  none:      [0.00, 0.15]
+  low:       [0.15, 0.35]
+  moderate:  [0.35, 0.55]
+  high:      [0.55, 0.75]
+  very_high: [0.75, 1.00]
+
+# Fattore di ESPOSIZIONE per la priorità degli alert (endpoint /api/alerts
+# e dispatcher). NON entra nello scoring: priority = score * (1 + fattore),
+# cappato a `cap`. Strade/ferrovie graduate per distanza dalla rete OSM
+# (motorway/trunk/primary/secondary + railway=rail); quando la rete OSM non
+# dà contributo (non ingerita o oltre le bande) valgono i fallback sui flag
+# CORINE 12x, che coprono anche industriale/porti/aeroporti.
+exposure:
+  urban_here:          1.0    # tessuto urbano CORINE 11x nella cella
+  urban_near:          0.5    # entro ~2 km
+  road_strong_m:       250.0  # strada principale sotto questa distanza
+  road_strong:         0.6
+  road_medium_m:       1000.0
+  road_medium:         0.3
+  rail_strong_m:       250.0
+  rail_strong:         0.5
+  rail_medium_m:       1000.0
+  rail_medium:         0.25
+  infra_here_fallback: 0.6    # CORINE 12x nella cella (distanze OSM NULL)
+  infra_near_fallback: 0.3    # CORINE 12x entro ~2 km
+  cap:                 2.0
+
+# Avvisi sotto «Alto» (#477): la cella avvisa solo se la sua predisposizione
+# statica — qui S, la suscettibilità del versante — arriva a questa soglia.
+# «Alto», «Molto alto» e l'escalation cinematica passano sempre. Era
+# ALERT__MIN_STATIC_S in settings.py, unica per tre pericoli.
+# Misura del 2026-11-09: a 0,5 passa il 45 % delle celle d'Italia e il 79,5 %
+# delle celle con frane datate (0,3: 57 % / 90 %; 0,7: 28 % / 57 %). Il
+# 99,4 % delle righe «Moderato» degli ultimi tre giorni la passa comunque: il
+# Moderato della frana è già statico (#122), e il gate filtra poco.
+alerts:
+  min_predisposition: 0.5
+
+# Mapping presentazionale verso la scala di allerta della Protezione
+# Civile (verde/gialla/arancione/rossa). Solo etichette per API,
+# legenda e notifiche: gli score e le classi NON cambiano.
+pc_alert:
+  none:      verde
+  low:       verde
+  moderate:  gialla
+  high:      arancione
+  very_high: rossa
+
+# Target annual class-frequency distribution (§2.5). The calibration
+# CLI emits a report comparing achieved frequencies against this target
+# so analysts can tune weights.
+target_distribution:
+  none:      0.700
+  low:       0.200
+  moderate:  0.070
+  high:      0.025
+  very_high: 0.005
+
+# Calibration gate (§2.5 step 2).
+# DISABLED: with ISPRA susceptibility removed from S (GeoServer does not serve
+# it), the S↔ISPRA correlation gate is no longer measurable. `null` turns it
+# off; the §2.5 backtest below remains the acceptance criterion.
+calibration:
+  s_vs_ispra_correlation_min: null
+  # Gate §2.5 riscritto (#122). Il FAR ≤ 30 % a 1 km² non è raggiungibile:
+  # la pioggia è un segnale per nodo, uguale su 80-120 celle, e anche un
+  # oracolo che accendesse solo i nodi dove c'è stata una frana avrebbe un FAR
+  # del 95-99 % (Liguria 95,0 %, Marche 96,8 %, Piemonte 98,4 %). Il FAR resta
+  # nel report; il gate diventa la discriminazione, come per alluvione e
+  # incendio: le frane colte rispetto alla quota di celle in allerta.
+  # Anche l'hit rate ≥ 70 % alla soglia di classe esce dal gate (#243): sulle
+  # dodici finestre non lo passa nessuna variante, il motore di oggi compreso,
+  # e premia chi accende di più. Una variante si confronta col campione sulle
+  # frane colte con la stessa quota di celle in allerta, `carico_riferimento`.
+  backtest:
+    hit_rate_min:            null
+    far_max:                 null
+    lead_time_hours_min:     18.0
+    discriminazione_min:     2.0
+    carico_riferimento:      0.05
+    # Il traguardo dell'epica #345, sullo stesso metro delle verifiche: il
+    # comune dell'evento ≥ Moderato nelle 72 h prima, con al più il 10 % dei
+    # comuni-giorno in allerta, sul 90 % degli eventi (#352).
+    comuni:
+      finestra_ore:   72.0
+      carico_massimo: 0.10
+      obiettivo:      0.90
