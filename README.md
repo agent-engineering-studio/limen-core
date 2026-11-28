@@ -114,8 +114,10 @@ numbers belong to whoever measured them. Name the folder once:
 from limen_core import calibration
 from limen_core.scoring import score
 
-calibration.use("/path/to/config")  # hazards/landslide.yaml, flood.yaml, wildfire.yaml, cascades.yaml
-result = score(bundle)              # a CellFeatureBundle in, a RiskScore out
+calibration.use(
+    "/path/to/config"
+)  # hazards/landslide.yaml, flood.yaml, wildfire.yaml, cascades.yaml
+result = score(bundle)  # a CellFeatureBundle in, a RiskScore out
 ```
 
 or set `LIMEN_CALIBRATION_DIR`. A loader given an explicit path looks nowhere
