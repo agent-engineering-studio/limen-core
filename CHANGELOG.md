@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-28
+
+The first release on PyPI: `pip install limen-core`. The code is that of 0.4.0.
+
 ### Added
 
 - A documentation site (Zensical, `make docs`): the README as the guide, one
