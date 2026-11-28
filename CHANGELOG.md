@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
 ### Added
 
 - `limen_core.landslide`: `rain_before`, `assess`, `lowered` and `last_hour`.
@@ -21,6 +23,13 @@ All notable changes to this project are documented here. The format follows
   with a power, within `window_days` of the fire's date, inside or on the edge.
   Not measured stays `None`; two EFFIS layers are never mixed; no geometry
   library (checked against shapely in the tests, which is a test dependency).
+- `limen_core.flood`: `fluvial_evidence`, `hold_back` and `observed`, with
+  `FluvialEvidence`. The flood join: a forecast river peak with its
+  credibility and the trust of its river (glofas-ewds), the reasons not to let
+  the fluvial branch speak alone (too few members, a first run, a river too
+  small to see a flash flood: every limit the caller's), and what the
+  satellite says of a place afterwards (copernicus-ems): `flooded`, `dry`, or
+  `not_observed` when too little of it was looked at.
 
 ## [0.3.0] - 2026-11-28
 
