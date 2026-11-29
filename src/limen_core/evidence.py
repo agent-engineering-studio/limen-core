@@ -32,7 +32,23 @@ that needs what this machine does not have (a key, a filled store) raises
   or ``EGMS_SERVICE_KEY_FILE`` (its path); the first read of a point downloads
   its L3 tile once, about 60 MB (kept in ``EGMS_DATA_DIR``, else
   ``$DATA_ROOT/egms-client``), which a short timeout may not allow.
-* ``flood_activations`` needs nothing: the Rapid Mapping list is public.
+* ``ground_motion_before`` reads the EGMS L3 table of the point's tile *with
+  its time series* from disk, offline: no key at read time. The CSV of a tile
+  (about 250 MB) must be fetched beforehand into ``EGMS_DATA_DIR`` (else
+  ``$DATA_ROOT/egms-client``, else ``~/.cache/egms-client``), once:
+  ``egms init --tile E46N19 --component U --keep tiff --keep csv`` (that one
+  needs the CLMS key).
+* ``flood_activations``, ``flood_activation_summary`` and
+  ``flood_water_over_place`` need nothing: Rapid Mapping is public.
+
+**Readings for one question.** Three readings answer a question an agent asks
+by name rather than a step of a plan: :func:`ground_motion_before` (a dated
+reading of the EGMS series), :func:`flood_activation_summary` and
+:func:`flood_water_over_place` / :func:`flood_water_around` (one Copernicus EMS
+activation, by its code). They are in :data:`READINGS` too, so a caller can put
+them in its own plan, but not in :data:`DEFAULT_PLAN`: the first needs a day
+inside the EGMS release and a heavy table on disk, the others an activation
+code that a plan of cells does not have.
 """
 
 from __future__ import annotations
@@ -40,12 +56,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from typing import Any, Literal
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+if TYPE_CHECKING:
+    from copernicus_ems.facts import Hazard
 
 log = logging.getLogger(__name__)
 
@@ -160,6 +181,13 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
             raise SourceNotConfiguredError(str(exc)) from exc
         return EgmsArchive(key=key)
 
+    def egms_tables() -> Any:
+        from contextlib import nullcontext
+
+        from egms_client.client import default_directory
+
+        return nullcontext(default_directory())
+
     return {
         "radar": radar,
         "idrogeo": idrogeo,
@@ -168,6 +196,7 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
         "glofas": glofas,
         "ems": ems,
         "egms": egms,
+        "egms_tables": egms_tables,
     }
 
 
@@ -361,7 +390,268 @@ async def _ground_motion(clients: Clients, ask: Ask) -> tuple[dict[str, Any], An
     return args, answer
 
 
+# ------------------------------------------------- ground motion before a date
+
+#: How far back "before" goes, in days: about 15-30 acquisitions of Sentinel-1.
+MOTION_WINDOW_DAYS = 180
+#: The fewest 100 m points of the 1 km cell with a whole series: a median of
+#: five, not of one or two noisy points.
+MOTION_MIN_POINTS = 5
+#: The fewest acquisitions inside the window: two thirds of a 12-day revisit.
+MOTION_MIN_ACQUISITIONS = 10
+#: A year of series before the window, so the season is not read as a trend
+#: (the floor of egms-client, :data:`egms_client.asof.MIN_HISTORY_DAYS`).
+MOTION_MIN_HISTORY_DAYS = 365
+#: ``share_changed`` counts the points whose change is beyond this many standard errors.
+MOTION_Z = 2.0
+#: The side of the cell read around the point, in metres (EPSG:3035): Limen's grid.
+MOTION_CELL_M = 1_000.0
+
+#: What every answer of :func:`ground_motion_before` says of itself.
+MOTION_NOTE = (
+    "A description of the EGMS series of the 1 km cell before the date, not an alert and "
+    "not a verdict: nobody has yet measured that a change here tells cells with a landslide "
+    "from the others. The minimums (window_days, min_points, min_acquisitions, "
+    "min_history_days, z) are limen-core's conservative choices, not calibrated. Null is "
+    "not measured, never zero; reasons says why. Velocities and change in mm/year, signs "
+    "kept (vertical U: negative is down). InSAR misses fast motion: a slope that fails "
+    "in hours shows nothing before."
+)
+
+
+def _day_of(value: date | datetime | str) -> date:
+    """The day a reading is read *as of*: a date, an aware datetime's UTC day, or ISO text."""
+    if isinstance(value, str):
+        text = value.strip()
+        value = datetime.fromisoformat(text) if "T" in text else date.fromisoformat(text)
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            raise ValueError("a datetime needs its time zone: pass an aware one, or a date")
+        return value.astimezone(UTC).date()
+    return value
+
+
+def _release_key(path: Path) -> tuple[int, ...]:
+    """``EGMS_L3_E46N19_100km_U_2020_2025_1.csv`` → ``(2020, 2025, 1)``: newest last."""
+    tail = path.name.removesuffix(".csv").split("_")[5:]
+    return tuple(int(p) for p in tail if p.isdigit())
+
+
+def _series_table(
+    folder: Path, tile: str, component: str, release: str | None
+) -> tuple[Path | None, bool]:
+    """The newest CSV of a tile with its series in ``folder``, and whether the tile is absent."""
+    stem = f"EGMS_L3_{tile}_100km_{component}_"
+    if release:
+        stem += release.replace("-", "_") + "_"
+    tables = sorted(
+        (p for p in folder.glob(f"{stem}*.csv") if not p.name.endswith(".attributes.csv")),
+        key=_release_key,
+    )
+    if tables:
+        return tables[-1], False
+    return None, any(folder.glob(f"{stem}*absent"))
+
+
+def _rows_in_cell(
+    path: Path, minx: float, miny: float, maxx: float, maxy: float
+) -> tuple[Any, list[str]]:
+    """The rows of an L3 CSV whose point lies in the box, with their series.
+
+    Streamed, so a 250 MB table never sits whole in memory.
+    """
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.csv as pacsv
+    from egms_client.tables import DATE_COLUMN
+
+    with path.open() as f:
+        header = f.readline().strip().split(",")
+    dates = [c for c in header if DATE_COLUMN.fullmatch(c)]
+    if not dates:
+        raise SourceNotConfiguredError(
+            f"{path.name} has no time series (the attributes only): "
+            "fetch the tile again with --keep csv"
+        )
+    types = {c: pa.float32() for c in dates} | {"easting": pa.float64(), "northing": pa.float64()}
+    reader = pacsv.open_csv(
+        path,
+        read_options=pacsv.ReadOptions(block_size=16 << 20),
+        convert_options=pacsv.ConvertOptions(
+            column_types=types, include_columns=["easting", "northing", *dates]
+        ),
+    )
+    parts = []
+    for batch in reader:
+        x, y = batch.column("easting"), batch.column("northing")
+        inside = pc.and_(
+            pc.and_(pc.greater_equal(x, minx), pc.less(x, maxx)),
+            pc.and_(pc.greater_equal(y, miny), pc.less(y, maxy)),
+        )
+        parts.append(batch.filter(inside))
+    return pa.Table.from_batches(parts, schema=reader.schema).to_pandas(), dates
+
+
+async def _ground_motion_before(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    from egms_client.archive import tile_for_point, tile_id
+    from egms_client.asof import Series
+    from egms_client.cells import Cell as EgmsCell
+    from egms_client.mosaic import lonlat_to_xy
+
+    cell = _cell(ask)
+    p = ask.params
+    day = _day_of(p.get("day") or ask.at)
+    component = str(p.get("component", "U"))
+    if component not in ("U", "E"):
+        raise ValueError(f"component is U (vertical) or E (east-west), not {component!r}")
+    window_days = int(p.get("window_days", MOTION_WINDOW_DAYS))
+    min_points = int(p.get("min_points", MOTION_MIN_POINTS))
+    min_acquisitions = int(p.get("min_acquisitions", MOTION_MIN_ACQUISITIONS))
+    min_history_days = int(p.get("min_history_days", MOTION_MIN_HISTORY_DAYS))
+    z = None if p.get("z", MOTION_Z) is None else float(p.get("z", MOTION_Z))
+    include_day = bool(p.get("include_day", False))
+    release = str(p["release"]) if p.get("release") else None
+    args: dict[str, Any] = {
+        "lon": cell.lon,
+        "lat": cell.lat,
+        "day": day.isoformat(),
+        "component": component,
+        "window_days": window_days,
+        "min_points": min_points,
+        "min_acquisitions": min_acquisitions,
+        "min_history_days": min_history_days,
+        "z": z,
+        "include_day": include_day,
+    }
+    if release:
+        args["release"] = release
+    folder = Path(await clients.get("egms_tables"))
+
+    def read() -> dict[str, Any]:
+        x, y = lonlat_to_xy(cell.lon, cell.lat)
+        tile = tile_id(tile_for_point(x, y))
+        minx = math.floor(x / MOTION_CELL_M) * MOTION_CELL_M
+        miny = math.floor(y / MOTION_CELL_M) * MOTION_CELL_M
+        box = EgmsCell(
+            f"{MOTION_CELL_M:g}m_E{minx:.0f}_N{miny:.0f}",
+            minx,
+            miny,
+            minx + MOTION_CELL_M,
+            miny + MOTION_CELL_M,
+        )
+        found, absent = _series_table(folder, tile, component, release)
+        where = {"tile": tile, "cell_id": box.id, "cell_epsg3035": [minx, miny, box.maxx, box.maxy]}
+        if found is None and absent:
+            return {
+                **where,
+                "as_of": day.isoformat(),
+                "points": 0,
+                "reasons": ["no_tile"],
+                "note": "EGMS has no L3 tile here (sea or outside coverage): not measured.",
+            }
+        if found is None:
+            raise SourceNotConfiguredError(
+                f"no EGMS L3 {component} table with its time series for tile {tile} in "
+                f"{folder}: fetch it once with `egms init --tile {tile} --component "
+                f"{component} --keep tiff --keep csv` (a CLMS service key, about 250 MB), "
+                "or set EGMS_DATA_DIR / DATA_ROOT to where it is"
+            )
+        frame, dates = _rows_in_cell(found, box.minx, box.miny, box.maxx, box.maxy)
+        motion = Series(frame).before(
+            box,
+            day,
+            window_days=window_days,
+            min_points=min_points,
+            min_acquisitions=min_acquisitions,
+            min_history_days=min_history_days,
+            include_day=include_day,
+            z=z,
+        )
+        row = {
+            k: (v.isoformat() if isinstance(v, date) else v)
+            for k, v in asdict(motion).items()
+            if k != "id"
+        }
+        row["reasons"] = list(motion.reasons)
+        return {
+            **where,
+            "table": found.name,
+            "series_first": f"{dates[0][:4]}-{dates[0][4:6]}-{dates[0][6:]}",
+            "series_last": f"{dates[-1][:4]}-{dates[-1][4:6]}-{dates[-1][6:]}",
+            **row,
+            "note": MOTION_NOTE,
+        }
+
+    return args, await asyncio.to_thread(read)
+
+
+# ------------------------------------------------------ Copernicus EMS, one activation
+
+#: The largest radius :func:`circle` draws, in km: a place, not a region.
+MAX_RADIUS_KM = 50.0
+
+
+def circle(lon: float, lat: float, radius_km: float, *, sides: int = 64) -> dict[str, Any]:
+    """A GeoJSON Polygon (lon/lat) of ``sides`` vertices about ``radius_km`` around a point.
+
+    Drawn on the local tangent plane: within a fraction of a percent of the
+    true circle at the sizes allowed (``0 < radius_km <=`` :data:`MAX_RADIUS_KM`).
+    """
+    if not 0 < radius_km <= MAX_RADIUS_KM:
+        raise ValueError(f"radius_km must be above 0 and at most {MAX_RADIUS_KM:g}")
+    if not (-180 <= lon <= 180 and -85 <= lat <= 85):
+        raise ValueError(f"not a point in degrees: lon {lon}, lat {lat}")
+    km_lat = 111.32
+    km_lon = km_lat * math.cos(math.radians(lat))
+    ring = [
+        [
+            round(lon + radius_km * math.cos(2 * math.pi * k / sides) / km_lon, 6),
+            round(lat + radius_km * math.sin(2 * math.pi * k / sides) / km_lat, 6),
+        ]
+        for k in range(sides)
+    ]
+    return {"type": "Polygon", "coordinates": [[*ring, ring[0]]]}
+
+
+def _code(ask: Ask) -> str:
+    code = ask.params.get("code")
+    if not code:
+        raise ValueError(f"{ask.reading} needs an activation code (code, e.g. EMSR762)")
+    return str(code)
+
+
+async def _flood_activation_summary(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    from copernicus_ems.facts import HAZARDS, activation_summary
+
+    code = _code(ask)
+    hazard = str(ask.params.get("hazard", "flood"))
+    if hazard not in HAZARDS:
+        raise ValueError(f"hazard must be one of {', '.join(HAZARDS)}, not {hazard!r}")
+    chosen = cast("Hazard", hazard)
+    answer = await activation_summary(await clients.get("ems"), code, hazard=chosen)
+    return {"code": code, "hazard": hazard}, answer
+
+
+async def _flood_water_over_place(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    from copernicus_ems.facts import water_over_a_place
+
+    code = _code(ask)
+    place = ask.params.get("place")
+    args: dict[str, Any] = {"code": code}
+    if place is None:
+        radius = ask.params.get("radius_km")
+        if radius is None or ask.cell is None:
+            raise ValueError(f"{ask.reading} needs a place (GeoJSON), or a cell and radius_km")
+        place = circle(ask.cell.lon, ask.cell.lat, float(radius))
+        args |= {"lon": ask.cell.lon, "lat": ask.cell.lat, "radius_km": float(radius)}
+    else:
+        args["place"] = "GeoJSON " + str(place.get("type", "?"))
+    return args, await water_over_a_place(await clients.get("ems"), code, place)
+
+
 _DPC = "Dipartimento della Protezione Civile, CC BY-SA 4.0"
+_EMS = "Contains modified Copernicus Emergency Management Service information, © European Union"
+_EGMS = "EGMS, © European Union, Copernicus Land Monitoring Service"
 
 #: Every reading this module knows, by name.
 READINGS: dict[str, Reading] = {
@@ -379,18 +669,11 @@ READINGS: dict[str, Reading] = {
         True,
         _river_discharge,
     ),
-    "flood_activations": Reading(
-        "copernicus_ems",
-        "Contains modified Copernicus Emergency Management Service information, © European Union",
-        False,
-        _flood_activations,
-    ),
-    "ground_motion": Reading(
-        "egms_client",
-        "EGMS, © European Union, Copernicus Land Monitoring Service",
-        True,
-        _ground_motion,
-    ),
+    "flood_activations": Reading("copernicus_ems", _EMS, False, _flood_activations),
+    "flood_activation_summary": Reading("copernicus_ems", _EMS, False, _flood_activation_summary),
+    "flood_water_over_place": Reading("copernicus_ems", _EMS, False, _flood_water_over_place),
+    "ground_motion": Reading("egms_client", _EGMS, True, _ground_motion),
+    "ground_motion_before": Reading("egms_client", _EGMS, True, _ground_motion_before),
 }
 
 #: What each hazard asks: ``(reading, cells, params)``; ``cells`` 0 is the whole area.
@@ -489,6 +772,138 @@ async def gather(
     return [e for e in found if e is not None]
 
 
+# ------------------------------------------------------- one reading, by name
+
+
+async def read_one(
+    name: str,
+    ask: Ask,
+    *,
+    clients: Clients | None = None,
+    readings: Mapping[str, Reading] | None = None,
+) -> Evidence:
+    """One reading, as :class:`Evidence`; unlike :func:`gather`, its failure is raised.
+
+    A source that needs set-up raises :class:`SourceNotConfiguredError`, a bad
+    argument :class:`ValueError`, a failing source its own error: a tool that
+    wraps it shows the message to whoever asked.
+    """
+    reading = (READINGS if readings is None else readings)[name]
+    async with AsyncExitStack() as stack:
+        own = clients if clients is not None else await stack.enter_async_context(Clients())
+        arguments, answer = await reading.run(
+            own, Ask(name, ask.at, ask.params, ask.cell, ask.bbox)
+        )
+    return Evidence(reading.source, name, arguments, answer, reading.attribution)
+
+
+async def ground_motion_before(
+    lon: float,
+    lat: float,
+    day: date | datetime | str,
+    *,
+    window_days: int = MOTION_WINDOW_DAYS,
+    min_points: int = MOTION_MIN_POINTS,
+    min_acquisitions: int = MOTION_MIN_ACQUISITIONS,
+    min_history_days: int = MOTION_MIN_HISTORY_DAYS,
+    z: float | None = MOTION_Z,
+    component: Literal["U", "E"] = "U",
+    release: str | None = None,
+    include_day: bool = False,
+    directory: Path | str | None = None,
+    clients: Clients | None = None,
+) -> Evidence:
+    """What the EGMS series of the 1 km cell around a point said before ``day``.
+
+    The cell is the 1 km square of EPSG:3035 holding the point (Limen's grid);
+    its 100 m L3 points are read from the tile's CSV on disk, and
+    :class:`egms_client.asof.Series` gives ``velocity_before`` (the last
+    ``window_days`` before the day), ``velocity_long`` (from the first
+    acquisition to the start of the window), ``change``, ``change_z``,
+    ``share_changed`` (beyond ``z`` standard errors) and the counts. Nothing on
+    or after ``day`` is read, unless ``include_day``. ``day`` is a date, an
+    aware datetime (its UTC day) or ISO text.
+
+    The minimums have defaults here (:data:`MOTION_MIN_POINTS` and the others)
+    because egms-client has none: they are conservative, not calibrated. Too
+    few points or acquisitions give ``None`` numbers and ``reasons``. Each
+    answer carries :data:`MOTION_NOTE`: a measure of the series, not a verdict.
+
+    Offline: the tile's CSV must be on disk in ``directory`` (default
+    ``EGMS_DATA_DIR``, else ``$DATA_ROOT/egms-client``, else the user cache);
+    without it :class:`SourceNotConfiguredError` says how to fetch it. A tile
+    the archive does not have (an ``absent`` marker) answers ``no_tile``.
+    """
+    if directory is not None and clients is None:
+        from contextlib import nullcontext
+
+        folder = Path(directory).expanduser()
+        clients = Clients(egms_tables=lambda: nullcontext(folder))
+    params: dict[str, Any] = {
+        "day": _day_of(day).isoformat(),
+        "window_days": window_days,
+        "min_points": min_points,
+        "min_acquisitions": min_acquisitions,
+        "min_history_days": min_history_days,
+        "z": z,
+        "component": component,
+        "include_day": include_day,
+    }
+    if release:
+        params["release"] = release
+    at = datetime.combine(_day_of(day), datetime.min.time(), UTC)
+    ask = Ask("ground_motion_before", at, params, cell=Cell("point", lon, lat))
+    return await read_one("ground_motion_before", ask, clients=clients)
+
+
+async def flood_activation_summary(
+    code: str,
+    *,
+    hazard: Literal["flood", "landslide", "all"] = "flood",
+    clients: Clients | None = None,
+) -> Evidence:
+    """What one Copernicus EMS activation observed, per product and per AOI.
+
+    The answer is copernicus-ems's ``ActivationSummary``: ``code``, ``name``,
+    ``category``, ``event_time``, ``hazard``, ``products`` (one row each:
+    ``product``, ``product_type``, ``aoi_number``, ``aoi_name``,
+    ``observed_time``, ``event_km2``, ``observed_km2``, ...), ``aois`` (the
+    largest and latest delineation of each) and ``attribution``. Products of
+    one AOI are successive views of one place: never add them up.
+    """
+    ask = Ask("flood_activation_summary", datetime.now(UTC), {"code": code, "hazard": hazard})
+    return await read_one("flood_activation_summary", ask, clients=clients)
+
+
+async def flood_water_over_place(
+    code: str, place: Mapping[str, Any], *, clients: Clients | None = None
+) -> Evidence:
+    """The water one Copernicus EMS activation observed over a place (a GeoJSON in lon/lat).
+
+    The answer is copernicus-ems's ``PlaceWaterRow``: ``covered``,
+    ``place_km2``, ``observed_km2``, ``observed_share``, ``water_km2``,
+    ``water_share_of_observed``, ``observed_from`` / ``observed_to``, the
+    ``products`` used, ``note`` and ``attribution``. ``covered`` false: no
+    product looked at the place, nothing is known of it; it is not "no water".
+    The part of the place not observed is unknown, not dry.
+    """
+    ask = Ask("flood_water_over_place", datetime.now(UTC), {"code": code, "place": dict(place)})
+    return await read_one("flood_water_over_place", ask, clients=clients)
+
+
+async def flood_water_around(
+    code: str, lon: float, lat: float, radius_km: float, *, clients: Clients | None = None
+) -> Evidence:
+    """:func:`flood_water_over_place` over the :func:`circle` of ``radius_km`` around a point."""
+    ask = Ask(
+        "flood_water_over_place",
+        datetime.now(UTC),
+        {"code": code, "radius_km": radius_km},
+        cell=Cell("point", lon, lat),
+    )
+    return await read_one("flood_water_over_place", ask, clients=clients)
+
+
 def _compact(value: Any) -> str:
     text = (
         value
@@ -525,6 +940,14 @@ def render(evidence: Sequence[Evidence]) -> str:
 __all__ = [
     "DEFAULT_PLAN",
     "MAX_ANSWER_CHARS",
+    "MAX_RADIUS_KM",
+    "MOTION_CELL_M",
+    "MOTION_MIN_ACQUISITIONS",
+    "MOTION_MIN_HISTORY_DAYS",
+    "MOTION_MIN_POINTS",
+    "MOTION_NOTE",
+    "MOTION_WINDOW_DAYS",
+    "MOTION_Z",
     "READINGS",
     "Ask",
     "BBox",
@@ -533,7 +956,13 @@ __all__ = [
     "Evidence",
     "Reading",
     "SourceNotConfiguredError",
+    "circle",
+    "flood_activation_summary",
+    "flood_water_around",
+    "flood_water_over_place",
     "gather",
+    "ground_motion_before",
     "plan",
+    "read_one",
     "render",
 ]

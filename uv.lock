@@ -733,7 +733,7 @@ wheels = [
 
 [[package]]
 name = "limen-core"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -747,7 +747,7 @@ evidence = [
     { name = "copernicus-ems", extra = ["geo"] },
     { name = "dpc-radar", extra = ["facts"] },
     { name = "effis-client" },
-    { name = "egms-client", extra = ["raster"] },
+    { name = "egms-client", extra = ["raster", "tables"] },
     { name = "firms-client" },
     { name = "glofas-ewds" },
     { name = "httpx" },
@@ -784,7 +784,7 @@ requires-dist = [
     { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
     { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.7.0" },
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.4.0" },
-    { name = "egms-client", extras = ["raster"], marker = "extra == 'evidence'", specifier = "~=0.12.0" },
+    { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "fwi-chain", specifier = "~=2.0" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.5.0" },

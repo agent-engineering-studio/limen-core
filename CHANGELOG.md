@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
+### Added
+
+- Three readings in `limen_core.evidence`, each in `READINGS` and callable
+  one by one (an `Evidence`, its failure raised, through the new
+  `read_one(name, ask)`):
+  - `ground_motion_before(lon, lat, day, *, window_days=180, min_points=5,
+    min_acquisitions=10, min_history_days=365, z=2.0, component="U",
+    release=None, include_day=False, directory=None)` (egms-client
+    `asof`): what the EGMS L3 series of the 1 km cell around a point said
+    before a day (`velocity_before`, `velocity_long`, `change`,
+    `change_z`, `share_changed`, the counts, `reasons`), nothing on or
+    after the day read. Offline, from the tile's CSV with its series on
+    disk (`egms init ... --keep tiff --keep csv`); without it,
+    `SourceNotConfiguredError` says how to fetch it. The minimums are
+    limen-core's conservative defaults (`MOTION_*`), not calibrated, and
+    every answer carries `MOTION_NOTE`: a measure, not a verdict;
+  - `flood_activation_summary(code, *, hazard="flood")` (copernicus-ems
+    `activation_summary`): one activation per product and per AOI;
+  - `flood_water_over_place(code, place)` and
+    `flood_water_around(code, lon, lat, radius_km)` (copernicus-ems
+    `water_over_a_place`): the water one activation observed over a
+    GeoJSON place, or over the `circle(lon, lat, radius_km)` around a point
+    (at most `MAX_RADIUS_KM`, 50).
+- A client factory `egms_tables`: the folder of the EGMS tables
+  (egms-client's `default_directory`).
+
+### Changed
+
+- The `evidence` extra installs `egms-client[raster,tables]~=0.12.0`
+  (pandas and pyarrow, for the series).
+- `DEFAULT_PLAN` is unchanged: the new readings need a day inside the EGMS
+  release and a heavy table, or an activation code.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added

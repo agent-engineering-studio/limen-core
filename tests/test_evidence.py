@@ -269,7 +269,16 @@ def test_default_factories_build_the_libraries_clients(
     monkeypatch.delenv("EGMS_SERVICE_KEY", raising=False)
     monkeypatch.delenv("EGMS_SERVICE_KEY_FILE", raising=False)
     made = ev._default_factories()
-    assert set(made) == {"radar", "idrogeo", "ingv", "http", "glofas", "ems", "egms"}
+    assert set(made) == {
+        "radar",
+        "idrogeo",
+        "ingv",
+        "http",
+        "glofas",
+        "ems",
+        "egms",
+        "egms_tables",
+    }
     for name, build in made.items():
         if name == "egms":
             continue
@@ -375,3 +384,275 @@ async def test_ground_motion_refuses_an_unknown_component() -> None:
             await READINGS["ground_motion"].run(
                 clients, Ask("ground_motion", AT, {"component": "N"}, cell=CELLS[0])
             )
+
+
+# ------------------------------------------------- ground motion before a date
+
+LON, LAT = 16.05, 38.91  # a point in Calabria
+
+
+def _egms_table(
+    folder: Any,
+    *,
+    name: str = "EGMS_L3_{tile}_100km_U_2020_2025_1.csv",
+    after: float = 0.0,
+    points: int = 6,
+) -> tuple[Any, str, Any]:
+    """A small L3 CSV with its series around (LON, LAT): ``points`` in the 1 km cell.
+
+    Each point sinks 5 mm/year with an annual cycle, then 20 mm/year from
+    2024-12-01. ``after`` is added to every value after 2025-06-01, the day
+    the tests read as of: it must change nothing.
+    """
+    import math
+    from datetime import date, timedelta
+
+    from egms_client.archive import tile_for_point, tile_id
+    from egms_client.mosaic import lonlat_to_xy
+
+    x, y = lonlat_to_xy(LON, LAT)
+    tile = tile_id(tile_for_point(x, y))
+    cx, cy = math.floor(x / 1000) * 1000, math.floor(y / 1000) * 1000
+    days = [date(2020, 12, 9) + timedelta(days=6 * k) for k in range(302)]
+    turn, as_of = date(2024, 12, 1), date(2025, 6, 1)
+    header = ["pid", "easting", "northing", "height_ortho", "mean_velocity"]
+    header += [d.strftime("%Y%m%d") for d in days]
+    rows = []
+    where = [(cx + 50 + 100 * i, cy + 450) for i in range(points)]
+    where += [(cx - 550, cy + 450), (cx + 1050, cy + 450)]  # two points outside the cell
+    for i, (px, py) in enumerate(where):
+        values = []
+        for d in days:
+            t = (d - days[0]).days / 365.25
+            v = -5.0 * t + 2.0 * math.cos(2 * math.pi * (d.toordinal() % 365.25) / 365.25)
+            if d > turn:
+                v -= 15.0 * (d - turn).days / 365.25
+            if d >= as_of:
+                v += after
+            values.append(f"{v + 0.1 * ((i * 7 + d.day) % 3):.3f}")
+        rows.append([f"P{i}", f"{px:.1f}", f"{py:.1f}", "100.0", "-5.0", *values])
+    path = folder / name.format(tile=tile)
+    path.write_text("\n".join(",".join(r) for r in [header, *rows]) + "\n")
+    return path, tile, as_of
+
+
+async def test_ground_motion_before_reads_the_cell_before_the_day(tmp_path: Any) -> None:
+    _, tile, as_of = _egms_table(tmp_path)
+    found = await ev.ground_motion_before(LON, LAT, as_of, directory=tmp_path)
+    a = found.answer
+    assert found.source == "egms_client" and found.reading == "ground_motion_before"
+    assert found.attribution.startswith("EGMS")
+    assert found.arguments["day"] == "2025-06-01"
+    assert found.arguments["min_points"] == ev.MOTION_MIN_POINTS == 5
+    assert a["tile"] == tile and a["as_of"] == "2025-06-01"
+    assert a["points"] == 6 and a["points_used"] == 6 and a["reasons"] == []
+    assert a["velocity_long"] == pytest.approx(-5.0, abs=1.5)
+    assert a["velocity_before"] == pytest.approx(-20.0, abs=2.0)
+    assert a["change"] < -10 and a["share_changed"] == 1.0
+    assert a["window_last"] < "2025-06-01" <= a["series_last"]
+    assert a["note"] == ev.MOTION_NOTE and "not a verdict" in a["note"]
+
+
+async def test_nothing_after_the_day_is_read(tmp_path: Any) -> None:
+    quiet, deep = tmp_path / "quiet", tmp_path / "deep"
+    quiet.mkdir()
+    deep.mkdir()
+    _, _, as_of = _egms_table(quiet)
+    _egms_table(deep, after=-500.0)
+    one = await ev.ground_motion_before(LON, LAT, as_of, directory=quiet)
+    two = await ev.ground_motion_before(LON, LAT, as_of, directory=deep)
+    keys = ("velocity_before", "velocity_long", "change", "change_z", "acquisitions_before")
+    assert [one.answer[k] for k in keys] == [two.answer[k] for k in keys]
+
+
+async def test_too_few_points_is_none_with_its_reason(tmp_path: Any) -> None:
+    _, _, as_of = _egms_table(tmp_path, points=2)
+    found = await ev.ground_motion_before(LON, LAT, as_of, directory=tmp_path)
+    assert found.answer["velocity_before"] is None
+    assert found.answer["reasons"] == ["too_few_points"]
+    looser = await ev.ground_motion_before(LON, LAT, as_of, min_points=2, directory=tmp_path)
+    assert looser.answer["velocity_before"] is not None
+
+
+async def test_a_day_after_the_release_has_no_acquisitions(tmp_path: Any) -> None:
+    _egms_table(tmp_path)
+    found = await ev.ground_motion_before(LON, LAT, "2026-11-20", directory=tmp_path)
+    assert found.answer["velocity_before"] is None
+    assert found.answer["reasons"] == ["too_few_acquisitions"]
+
+
+async def test_the_newest_table_is_read_and_attributes_are_not_a_series(tmp_path: Any) -> None:
+    from datetime import date
+
+    _, tile, as_of = _egms_table(tmp_path, name="EGMS_L3_{tile}_100km_U_2020_2025_2.csv")
+    (tmp_path / f"EGMS_L3_{tile}_100km_U_2019_2023_1.csv").write_text("broken\n")
+    (tmp_path / f"EGMS_L3_{tile}_100km_U_2020_2025_3.attributes.csv").write_text("pid\n")
+    found = await ev.ground_motion_before(LON, LAT, as_of, directory=tmp_path)
+    assert found.answer["table"].endswith("2020_2025_2.csv")
+    # A release asked by name; one not on the disk is not configured.
+    with pytest.raises(SourceNotConfiguredError, match="egms init --tile"):
+        await ev.ground_motion_before(
+            LON, LAT, date(2025, 6, 1), release="2018-2022", directory=tmp_path
+        )
+
+
+async def test_attributes_only_say_how_to_fetch_the_series(tmp_path: Any) -> None:
+    from egms_client.archive import tile_for_point, tile_id
+    from egms_client.mosaic import lonlat_to_xy
+
+    tile = tile_id(tile_for_point(*lonlat_to_xy(LON, LAT)))
+    (tmp_path / f"EGMS_L3_{tile}_100km_U_2020_2025_1.csv").write_text("pid,easting,northing\n")
+    with pytest.raises(SourceNotConfiguredError, match="--keep csv"):
+        await ev.ground_motion_before(LON, LAT, "2025-06-01", directory=tmp_path)
+
+
+async def test_a_missing_table_is_not_configured_and_left_out_of_gather(tmp_path: Any) -> None:
+    with pytest.raises(SourceNotConfiguredError, match="--keep tiff --keep csv"):
+        await ev.ground_motion_before(LON, LAT, "2025-06-01", directory=tmp_path)
+    from contextlib import nullcontext
+
+    async with _clients(egms_tables=lambda: nullcontext(tmp_path)) as clients:
+        asks = [Ask("ground_motion_before", AT, {"day": "2025-06-01"}, cell=Cell("c", LON, LAT))]
+        assert await gather(asks, clients=clients) == []
+
+
+async def test_an_absent_tile_is_not_measured(tmp_path: Any) -> None:
+    from egms_client.archive import tile_for_point, tile_id
+    from egms_client.mosaic import lonlat_to_xy
+
+    tile = tile_id(tile_for_point(*lonlat_to_xy(LON, LAT)))
+    (tmp_path / f"EGMS_L3_{tile}_100km_U_2020_2025_absent").touch()
+    found = await ev.ground_motion_before(LON, LAT, "2025-06-01", directory=tmp_path)
+    assert found.answer["reasons"] == ["no_tile"] and found.answer["points"] == 0
+
+
+async def test_ground_motion_before_in_a_plan_reads_as_of_the_ask(tmp_path: Any) -> None:
+    from contextlib import nullcontext
+
+    _, _, _ = _egms_table(tmp_path)
+    at = datetime(2025, 6, 1, 1, tzinfo=UTC)
+    async with _clients(egms_tables=lambda: nullcontext(tmp_path)) as clients:
+        found = await gather(
+            plan("x", [Cell("c", LON, LAT)], at=at, steps=[("ground_motion_before", 1, {})]),
+            clients=clients,
+        )
+    assert found[0].arguments["day"] == "2025-06-01"
+    assert found[0].answer["points_used"] == 6
+
+
+def test_the_day_of_a_reading() -> None:
+    from datetime import date, timedelta, timezone
+
+    assert ev._day_of("2025-06-01") == date(2025, 6, 1)
+    assert ev._day_of("2025-06-01T01:00:00+02:00") == date(2025, 5, 31)
+    late = datetime(2025, 6, 1, 23, tzinfo=timezone(timedelta(hours=-3)))
+    assert ev._day_of(late) == date(2025, 6, 2)
+    with pytest.raises(ValueError, match="time zone"):
+        ev._day_of(datetime(2025, 6, 1))
+
+
+async def test_ground_motion_before_refuses_an_unknown_component(tmp_path: Any) -> None:
+    with pytest.raises(ValueError, match="component"):
+        await ev.ground_motion_before(LON, LAT, "2025-06-01", component="N", directory=tmp_path)  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------ Copernicus EMS, one activation
+
+
+def test_circle_is_a_closed_ring_at_the_radius() -> None:
+    import math
+
+    shape = ev.circle(LON, LAT, 5.0, sides=32)
+    ring = shape["coordinates"][0]
+    assert shape["type"] == "Polygon" and len(ring) == 33 and ring[0] == ring[-1]
+    for lon, lat in ring:
+        # haversine, km
+        p1, p2 = math.radians(LAT), math.radians(lat)
+        dp, dl = p2 - p1, math.radians(lon - LON)
+        h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+        assert 2 * 6371.0 * math.asin(math.sqrt(h)) == pytest.approx(5.0, rel=0.01)
+    for bad in (0.0, -1.0, ev.MAX_RADIUS_KM + 1):
+        with pytest.raises(ValueError, match="radius_km"):
+            ev.circle(LON, LAT, bad)
+    with pytest.raises(ValueError, match="not a point"):
+        ev.circle(200.0, LAT, 1.0)
+
+
+async def test_flood_water_over_a_place_and_around_a_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    import copernicus_ems.facts as ems
+
+    seen: list[tuple[str, Any]] = []
+
+    async def water(client: Any, code: str, place: Any) -> Any:
+        seen.append((code, place))
+        return {"activation_code": code, "covered": True, "attribution": ems.ATTRIBUTION}
+
+    monkeypatch.setattr(ems, "water_over_a_place", water)
+    square = {"type": "Polygon", "coordinates": [[[16, 38], [16.1, 38], [16.1, 38.1], [16, 38]]]}
+    async with _clients() as clients:
+        one = await ev.flood_water_over_place("EMSR800", square, clients=clients)
+        two = await ev.flood_water_around("EMSR800", LON, LAT, 3.0, clients=clients)
+    assert one.answer["covered"] is True and one.reading == "flood_water_over_place"
+    assert one.arguments == {"code": "EMSR800", "place": "GeoJSON Polygon"}
+    assert seen[0] == ("EMSR800", square)
+    assert two.arguments == {"code": "EMSR800", "lon": LON, "lat": LAT, "radius_km": 3.0}
+    assert seen[1][1] == ev.circle(LON, LAT, 3.0)
+    assert one.attribution == two.attribution == ems.ATTRIBUTION.rstrip(".")
+
+
+async def test_flood_water_needs_a_code_and_a_place() -> None:
+    async with _clients() as clients:
+        with pytest.raises(ValueError, match="activation code"):
+            await ev.read_one("flood_water_over_place", Ask("x", AT, {}), clients=clients)
+        with pytest.raises(ValueError, match="needs a place"):
+            await ev.read_one(
+                "flood_water_over_place", Ask("x", AT, {"code": "EMSR1"}), clients=clients
+            )
+
+
+async def test_flood_activation_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    import copernicus_ems.facts as ems
+
+    async def summary(client: Any, code: str, *, hazard: str = "flood") -> Any:
+        return {"code": code, "hazard": hazard, "products": [], "attribution": ems.ATTRIBUTION}
+
+    monkeypatch.setattr(ems, "activation_summary", summary)
+    async with _clients() as clients:
+        found = await ev.flood_activation_summary("EMSR800", hazard="all", clients=clients)
+        with pytest.raises(ValueError, match="hazard"):
+            await ev.flood_activation_summary("EMSR800", hazard="fire", clients=clients)  # type: ignore[arg-type]
+    assert found.answer == {
+        "code": "EMSR800",
+        "hazard": "all",
+        "products": [],
+        "attribution": ems.ATTRIBUTION,
+    }
+    assert found.arguments == {"code": "EMSR800", "hazard": "all"}
+    assert found.source == "copernicus_ems"
+
+
+def test_the_new_readings_match_the_libraries_signatures() -> None:
+    import copernicus_ems.facts as ems
+    from egms_client.asof import MotionBefore, Series
+
+    def has(fn: Any, *names: str) -> None:
+        params = inspect.signature(fn).parameters
+        for n in names:
+            assert n in params, (fn.__qualname__, n)
+
+    has(ems.water_over_a_place, "ems", "code", "place")
+    has(ems.activation_summary, "ems", "code", "hazard")
+    has(
+        Series.before,
+        "cell",
+        "as_of",
+        "window_days",
+        "min_points",
+        "min_acquisitions",
+        "min_history_days",
+        "include_day",
+        "z",
+    )
+    fields = set(MotionBefore.__dataclass_fields__)
+    assert {"velocity_before", "velocity_long", "change", "change_z", "reasons"} <= fields
+    assert ev.MOTION_MIN_HISTORY_DAYS >= __import__("egms_client.asof").asof.MIN_HISTORY_DAYS
