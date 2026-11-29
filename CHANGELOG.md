@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
+### Added
+
+- `limen_core.evidence`, which reads what the libraries say about the cells
+  ranked first, through their Python functions (the libraries no longer have
+  MCP servers):
+  - `plan(hazard, cells, at=, bbox=)` gives the readings of a hazard,
+    following `DEFAULT_PLAN`;
+  - `gather(asks, timeout_s=, budget_s=)` runs them concurrently. A source
+    that fails or is slow is logged and left out;
+  - `render(evidence)` turns the result into a block for a model, labelled
+    as data and not as instructions.
+
+  The readings: `radar_rain`, `radar_storms` (dpc-radar), `landslides_near`
+  (ispra-idrogeo), `earthquakes` (ingv-shakemap), `fire_danger`
+  (effis-client) and `fires_in_area` (firms-client). New extra: `evidence`.
+
+### Changed
+
+- rainfall-thresholds `~=0.6.0` and fwi-chain `~=2.0`: the releases without
+  MCP servers, with the same functions used here.
+- The `measure` group uses egms-client 0.12.0 and ispra-idrogeo 0.17.0 from
+  PyPI, no longer a branch.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added
