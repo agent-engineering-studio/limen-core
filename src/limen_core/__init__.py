@@ -12,7 +12,14 @@ network.
   more ready to fail;
 * :mod:`limen_core.agreement`: two measures of the same thing, side by side;
 * :mod:`limen_core.verification`: how good a warning was (separation,
-  contingency, calibration, lead time, the outcome of a warned event).
+  contingency, calibration, lead time, the outcome of a warned event);
+* :mod:`limen_core.iffi`: how far to trust the IFFI inventory in an area
+  (extra ``idrogeo``);
+* :mod:`limen_core.idrogeo_grounding` and :mod:`limen_core.rain_grounding`:
+  the numbers of a text checked against the facts it was written from.
+
+The modules that need an extra import it themselves: ``import limen_core``
+needs none.
 """
 
 from importlib.metadata import version

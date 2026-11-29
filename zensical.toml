@@ -19,6 +19,8 @@ nav = [
     { "Cases and controls" = "api/cases.md" },
     { "How good a warning was" = "api/verification.md" },
     { "What the sources say about a cell" = "api/evidence.md" },
+    { "How far to trust IFFI" = "api/iffi.md" },
+    { "The numbers of a text" = "api/grounding.md" },
   ] },
   { "The engines" = [
     { "Calibration" = "api/calibration.md" },

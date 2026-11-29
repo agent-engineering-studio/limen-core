@@ -40,7 +40,13 @@ from limen_core.post_fire import frp_severity, post_fire_factor
 from limen_core.flood import fluvial_evidence, hold_back, observed
 from limen_core.seismic import rain_threshold_reduction
 from limen_core.agreement import pair, compare, bands
+from limen_core.iffi import iffi_reliability  # extra idrogeo
+from limen_core.idrogeo_grounding import misattributed_numbers, unsupported_numbers
+from limen_core.rain_grounding import check_rain_text
 ```
+
+- IFFI: `iffi_reliability("comuni" | "regioni", istat_code)` gives an `IffiReliability` or `None`. Its field names (`frane`, `lettura`, `fonte`, ...) are Limen's JSON contract: keep them in Italian.
+- Grounding: `unsupported_numbers(text, facts, question)`, `misattributed_numbers(text, facts)` (Limen's `LIMEN_RULES` before the library's), `check_rain_text(text, facts, question=...)`. They warn; they do not rewrite the text.
 
 - Landslide: `assess(source, (lon, lat), instant, threshold, hours=..., no_rain_break_hours=..., min_event_mm=..., seismic_reduction=..., radar_gauge_factor=...)`.
 - Wildfire: `seen_inside_all(perimeters, detections, window_days=5)`, then `frp_severity(seen.frp_density_mw_per_ha, params=...)`. Per cell: `latest_fire(perimeters_by_cell, detection_days_by_cell, detections_per_day, min_hotspots=..., as_of=..., window_months_max=..., severity=...)` gives `{cell: (months_since_fire, severity or None)}`.
