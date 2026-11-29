@@ -35,6 +35,9 @@ functions and checked number by number against the code they come from.
 | `limen_core.flood` | a forecast river peak with how far to trust it, when the fluvial branch should not speak alone, and whether a place was seen flooded, dry or not seen | the credibility and trust of `glofas-ewds`, the water over a place of `copernicus-ems` |
 | `limen_core.agreement` | how far two measures of the same thing are from each other | the index of `fwi-chain` with the official ones of `effis-client` and `glofas-ewds` |
 | `limen_core.evidence` | what the open-data libraries say about the cells ranked first: radar rain, landslides nearby, earthquakes, fire danger, fires seen from space, river discharge, flood activations, ground motion, read through their Python functions, with a timeout per reading and a budget per call (extra `evidence`) | any agent that explains a score |
+| `limen_core.iffi` | how far to trust the IFFI inventory in a municipality or a region, with the sentence that says it in Italian and English; the field names are Limen's JSON contract and stay in Italian (extra `idrogeo`) | the reliability table of `ispra-idrogeo` |
+| `limen_core.idrogeo_grounding` | the `source` of an IdroGEO answer, and the numbers of a text that its facts do not support or that are said of the wrong figure (extra `idrogeo`) | the grounding of `ispra-idrogeo`, with Limen's rules for `iffi` |
+| `limen_core.rain_grounding` | the rain numbers of a text that are invented, in the wrong unit or rounded the wrong way | the check of `rainfall-thresholds` |
 | `limen_core.verification` | how good a warning was: AUC, hit rate and false alarms, TSS, CSI, Brier, lead time, and whether an event was warned ahead of the background of its place | any score against any set of events |
 
 ```python
@@ -144,7 +147,8 @@ by side, and where a moved module and a rewritten one say the same thing
 
 Done: the engines (`models`, `scoring`, `cascades`), the joins `landslide`,
 `wildfire`, `flood`, `seismic`, `post_fire`, `agreement`, `cases` with
-the measure of ground motion before a landslide, and `verification`.
+the measure of ground motion before a landslide, `verification`, and,
+moved from Limen's briefing, `iffi`, `idrogeo_grounding` and `rain_grounding`.
 
 Next:
 

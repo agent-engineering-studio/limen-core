@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
+### Added
+
+- `limen_core.iffi`, moved from Limen (`limen.core.affidabilita_iffi`): how
+  far to trust the IFFI inventory in a municipality or a region, read from
+  the table of `ispra_idrogeo.reliability`. `iffi_reliability(level, code)`
+  gives an `IffiReliability` or `None`; `NOT_MEASURED_IT` and the `Level`
+  type come with it. The field names of the model stay in Italian
+  (`livello`, `codice`, `frane`, `lettura`, `lettura_en`, `fonte`, ...):
+  they are the JSON contract of Limen's API, its frontend, its prompts and
+  its grounding rules.
+- `limen_core.idrogeo_grounding`, moved from Limen
+  (`limen.core.grounding_idrogeo`): `source_of(response)`,
+  `unsupported_numbers(text, facts, question="")`,
+  `misattributed_numbers(text, facts)` and `LIMEN_RULES`, which go before
+  the library's `RULES`; `Misquote` is re-exported.
+- `limen_core.rain_grounding.check_rain_text(text, facts, question=)`: the
+  check of `rainfall_thresholds.check`, so that an agent reaches the
+  grounding of rain and of IdroGEO through limen-core alone.
+- New extra `idrogeo` (`ispra-idrogeo~=0.17.0`), needed by `iffi` and
+  `idrogeo_grounding`; `evidence` includes it.
+
 ## [0.8.0] - 2026-11-29
 
 ### Added

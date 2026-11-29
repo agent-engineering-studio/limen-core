@@ -733,7 +733,7 @@ wheels = [
 
 [[package]]
 name = "limen-core"
-version = "0.8.0"
+version = "0.9.0"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -752,6 +752,9 @@ evidence = [
     { name = "glofas-ewds" },
     { name = "httpx" },
     { name = "ingv-shakemap" },
+    { name = "ispra-idrogeo" },
+]
+idrogeo = [
     { name = "ispra-idrogeo" },
 ]
 
@@ -787,12 +790,13 @@ requires-dist = [
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
-    { name = "ispra-idrogeo", marker = "extra == 'evidence'", specifier = "~=0.17.0" },
+    { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },
+    { name = "limen-core", extras = ["idrogeo"], marker = "extra == 'evidence'" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rainfall-thresholds", specifier = "~=0.6.0" },
 ]
-provides-extras = ["evidence"]
+provides-extras = ["idrogeo", "evidence"]
 
 [package.metadata.requires-dev]
 dev = [
