@@ -18,7 +18,21 @@ its own plan, or its own readings.
 
 **Degrading.** A source that is down, slow or refuses a question does not stop
 the others. The reading is logged and left out. Every reading has a timeout, and
-the readings of one call share a total budget; they run concurrently.
+the readings of one call share a total budget; they run concurrently. A source
+that needs what this machine does not have (a key, a filled store) raises
+:class:`SourceNotConfiguredError`, and is left out the same way.
+
+**What needs set-up.**
+
+* ``river_discharge`` reads the GloFAS store of glofas-ewds on disk
+  (``$DATA_ROOT/glofas-ewds``, else ``~/.cache/glofas-ewds``), filled beforehand
+  with its command line (``glofas-ewds``; Open-Meteo needs no key). No network
+  here.
+* ``ground_motion`` needs a CLMS service key in ``EGMS_SERVICE_KEY`` (its JSON)
+  or ``EGMS_SERVICE_KEY_FILE`` (its path); the first read of a point downloads
+  its L3 tile once, about 60 MB (kept in ``EGMS_DATA_DIR``, else
+  ``$DATA_ROOT/egms-client``), which a short timeout may not allow.
+* ``flood_activations`` needs nothing: the Rapid Mapping list is public.
 """
 
 from __future__ import annotations
@@ -31,7 +45,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +53,10 @@ log = logging.getLogger(__name__)
 MAX_ANSWER_CHARS = 1200
 
 BBox = tuple[float, float, float, float]
+
+
+class SourceNotConfiguredError(RuntimeError):
+    """A source this machine cannot read yet: a key that is not set, a store not filled."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +138,37 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
 
         return httpx.AsyncClient(timeout=60.0, follow_redirects=True)
 
-    return {"radar": radar, "idrogeo": idrogeo, "ingv": ingv, "http": http}
+    def glofas() -> Any:
+        from contextlib import nullcontext
+
+        from glofas_ewds import Store
+        from glofas_ewds.local import data_folder
+
+        return nullcontext(Store(data_folder()))
+
+    def ems() -> Any:
+        from copernicus_ems import RapidMapping
+
+        return RapidMapping()
+
+    def egms() -> Any:
+        from egms_client import EgmsArchive, ServiceKey
+
+        try:
+            key = ServiceKey.from_env()
+        except LookupError as exc:
+            raise SourceNotConfiguredError(str(exc)) from exc
+        return EgmsArchive(key=key)
+
+    return {
+        "radar": radar,
+        "idrogeo": idrogeo,
+        "ingv": ingv,
+        "http": http,
+        "glofas": glofas,
+        "ems": ems,
+        "egms": egms,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,6 +285,82 @@ async def _fires_in_area(clients: Clients, ask: Ask) -> tuple[dict[str, Any], An
     return args, answer
 
 
+async def _river_discharge(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    from glofas_ewds.facts import Facts
+
+    cell = _cell(ask)
+    within_km = float(ask.params.get("within_km", 10))
+    store = await clients.get("glofas")
+    args = {"lon": cell.lon, "lat": cell.lat, "within_km": within_km}
+
+    def read() -> dict[str, Any]:
+        found = store.nearest(cell.lon, cell.lat)
+        if found is None:
+            raise SourceNotConfiguredError(
+                f"the GloFAS store in {store.folder} has no places: fill it with glofas-ewds"
+            )
+        place, km = found
+        if km > within_km:
+            raise ValueError(
+                f"no GloFAS place stored within {within_km:g} km (nearest: {place.id}, {km:.1f} km)"
+            )
+        summary = Facts(store, today=ask.at.date()).summary(place.id)
+        # The day-by-day table of the forecast is Facts.forecast's; the peak stays.
+        summary["forecast"].pop("days", None)
+        return {"place_id": place.id, "distance_km": round(km, 1), **summary}
+
+    return args, await asyncio.to_thread(read)
+
+
+async def _flood_activations(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    from copernicus_ems.facts import list_activations
+
+    days = int(ask.params.get("days", 30))
+    country = str(ask.params.get("country", "Italy"))
+    categories = list(ask.params.get("categories", ("Flood", "Storm")))
+    limit = int(ask.params.get("limit", 5))
+    since = (ask.at - timedelta(days=days)).date().isoformat()
+    until = ask.at.date().isoformat()
+    args = {
+        "country": country,
+        "categories": categories,
+        "since": since,
+        "until": until,
+        "limit": limit,
+    }
+    answer = await list_activations(
+        await clients.get("ems"),
+        country=country,
+        categories=categories,
+        since=since,
+        until=until,
+        limit=limit,
+    )
+    return args, answer
+
+
+async def _ground_motion(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    from egms_client.answers import velocity_at
+
+    cell = _cell(ask)
+    asked = str(ask.params.get("component", "U"))
+    if asked not in ("U", "E"):
+        raise ValueError(f"component is U (vertical) or E (east-west), not {asked!r}")
+    component: Literal["U", "E"] = "U" if asked == "U" else "E"
+    release = ask.params.get("release")
+    args: dict[str, Any] = {"lon": cell.lon, "lat": cell.lat, "component": component}
+    if release:
+        args["release"] = str(release)
+    answer = await velocity_at(
+        await clients.get("egms"),
+        cell.lon,
+        cell.lat,
+        component=component,
+        release=str(release) if release else None,
+    )
+    return args, answer
+
+
 _DPC = "Dipartimento della Protezione Civile, CC BY-SA 4.0"
 
 #: Every reading this module knows, by name.
@@ -249,6 +373,24 @@ READINGS: dict[str, Reading] = {
     "earthquakes": Reading("ingv_shakemap", "INGV ShakeMap, © INGV", True, _earthquakes),
     "fire_danger": Reading("effis_client", "EFFIS, European Commission JRC", True, _fire_danger),
     "fires_in_area": Reading("firms_client", "NASA FIRMS", False, _fires_in_area),
+    "river_discharge": Reading(
+        "glofas_ewds",
+        "GloFAS, Copernicus Emergency Management Service (CEMS)",
+        True,
+        _river_discharge,
+    ),
+    "flood_activations": Reading(
+        "copernicus_ems",
+        "Contains modified Copernicus Emergency Management Service information, © European Union",
+        False,
+        _flood_activations,
+    ),
+    "ground_motion": Reading(
+        "egms_client",
+        "EGMS, © European Union, Copernicus Land Monitoring Service",
+        True,
+        _ground_motion,
+    ),
 }
 
 #: What each hazard asks: ``(reading, cells, params)``; ``cells`` 0 is the whole area.
@@ -258,10 +400,16 @@ DEFAULT_PLAN: dict[str, list[tuple[str, int, dict[str, Any]]]] = {
         ("landslides_near", 3, {"radius_m": 1000, "limit": 5}),
         # Each ShakeMap read weighs 5-18 MB: one cell, two earthquakes.
         ("earthquakes", 1, {"days": 30, "min_magnitude": 4.0, "within_km": 50, "limit": 2}),
+        # One EGMS tile is about 60 MB, once: one cell, the vertical motion.
+        ("ground_motion", 1, {"component": "U"}),
     ],
     "flood": [
         ("radar_rain", 3, {"hours": 24}),
         ("radar_storms", 0, {}),
+        # Read from the GloFAS store on disk: no network.
+        ("river_discharge", 3, {"within_km": 10}),
+        # The country's flood activations of the last month (the list has no geometry).
+        ("flood_activations", 0, {"country": "Italy", "days": 30, "limit": 5}),
     ],
     "wildfire": [
         ("fire_danger", 3, {}),
@@ -384,6 +532,7 @@ __all__ = [
     "Clients",
     "Evidence",
     "Reading",
+    "SourceNotConfiguredError",
     "gather",
     "plan",
     "render",
