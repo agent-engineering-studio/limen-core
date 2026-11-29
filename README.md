@@ -34,7 +34,7 @@ functions and checked number by number against the code they come from.
 | `limen_core.wildfire` | what the satellite saw inside a burnt perimeter around its day: power, and power per hectare; when each cell last burnt and how hard (`latest_fire`) | the detections of `firms-client` with the perimeters of `effis-client`; the density feeds `post_fire` |
 | `limen_core.flood` | a forecast river peak with how far to trust it, when the fluvial branch should not speak alone, and whether a place was seen flooded, dry or not seen | the credibility and trust of `glofas-ewds`, the water over a place of `copernicus-ems` |
 | `limen_core.agreement` | how far two measures of the same thing are from each other | the index of `fwi-chain` with the official ones of `effis-client` and `glofas-ewds` |
-| `limen_core.evidence` | what the open-data libraries say about the cells ranked first: radar rain, landslides nearby, earthquakes, fire danger, fires seen from space, read through their Python functions, with a timeout per reading and a budget per call (extra `evidence`) | any agent that explains a score |
+| `limen_core.evidence` | what the open-data libraries say about the cells ranked first: radar rain, landslides nearby, earthquakes, fire danger, fires seen from space, river discharge, flood activations, ground motion, read through their Python functions, with a timeout per reading and a budget per call (extra `evidence`) | any agent that explains a score |
 | `limen_core.verification` | how good a warning was: AUC, hit rate and false alarms, TSS, CSI, Brier, lead time, and whether an event was warned ahead of the background of its place | any score against any set of events |
 
 ```python

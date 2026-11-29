@@ -5,7 +5,7 @@ name: limen-core
 url: "https://github.com/agent-engineering-studio/limen-core.git"
 landingURL: "https://agentengineering.it/limen-core/"
 releaseDate: "2026-11-29"
-softwareVersion: "0.7.0"
+softwareVersion: "0.8.0"
 platforms: [linux, mac, windows]
 categories: [data-analytics, geographic-information-systems]
 usedBy: []
@@ -37,6 +37,7 @@ description:
       - Picco di piena previsto con la credibilità dell'insieme e la fiducia nel fiume
       - Acqua osservata da satellite su un luogo, con quanto del luogo è stato osservato
       - Motori di punteggio di Limen con la taratura in una cartella dell'applicazione
+      - Quello che le fonti aperte dicono dei luoghi in testa, dalla pioggia radar al movimento del suolo EGMS
   en:
     shortDescription: What rain, landslides, fires, floods and earthquakes say together, as Python functions
     longDescription: >
@@ -58,6 +59,7 @@ description:
       - A forecast flood peak with the credibility of the ensemble and the trust in the river
       - The water observed by satellite over a place, with how much of it was observed
       - Limen's scoring engines, with the calibration in a folder of the application
+      - What the open sources say of the places ranked first, from radar rain to EGMS ground motion
 legal:
   license: Apache-2.0
   mainCopyrightOwner: Agent Engineering Studio

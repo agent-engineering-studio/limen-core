@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
+### Added
+
+- Three readings in `limen_core.evidence`:
+  - `river_discharge` (glofas-ewds): the GloFAS place stored nearest a cell,
+    within `within_km` (10), with its river and trust, the last day of
+    discharge and the forecast peak (`Facts.summary`, without the
+    day-by-day table). Read from the store on disk, no network;
+  - `flood_activations` (copernicus-ems): the Copernicus EMS Rapid Mapping
+    activations of a country (`Italy`) in the `Flood` and `Storm`
+    categories over the last `days` (30), at most `limit` (5). The list
+    has no geometry: it is by country, not by box;
+  - `ground_motion` (egms-client): the EGMS Ortho L3 velocity of the 100 m
+    cell at a point, `component` `U` (vertical) or `E`, with its
+    reliability. Needs a CLMS service key (`EGMS_SERVICE_KEY` or
+    `EGMS_SERVICE_KEY_FILE`).
+- `SourceNotConfiguredError`: what a reading raises when the machine lacks
+  what the source needs (a key that is not set, a GloFAS store with no
+  places). Such a reading is left out, as a source that is down.
+- The `evidence` extra installs `glofas-ewds~=0.5.0`,
+  `copernicus-ems[geo]~=0.13.0` and `egms-client[raster]~=0.12.0`.
+
+### Changed
+
+- `DEFAULT_PLAN`: a flood also reads `river_discharge` (3 cells) and
+  `flood_activations` (the area); a landslide also reads `ground_motion`
+  (1 cell, vertical).
+
 ## [0.7.0] - 2026-11-29
 
 ### Added
