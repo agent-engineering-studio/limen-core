@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import random
+from array import array
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -14,6 +15,7 @@ import numpy as np
 import pytest
 
 from limen_core import verification as v
+from tests import limen_reference_cutoffs as ref_cutoffs
 from tests import limen_reference_verification as ref
 
 SEEDS = range(300)
@@ -128,6 +130,67 @@ def test_csi_counts_hits_over_everything_but_quiet() -> None:
     c = v.Contingency(hits=2, false_alarms=1, misses=1, correct_negatives=96)
     assert c.csi == 0.5
     assert v.Contingency(0, 0, 0, 5).csi is None
+
+
+# --------------------------------------------------------------------------- alert budget
+
+
+def _budget_values(rng: random.Random, n: int) -> list[float]:
+    # Steps and zeros, as an isotonic calibrator and quiet cells give them.
+    steps = [0.0, 0.0, 0.1, 0.25, 0.25, 0.5, 0.9, rng.random()]
+    return [rng.choice(steps) if rng.random() < 0.7 else rng.random() for _ in range(n)]
+
+
+def _same(a: float, b: float) -> bool:
+    return a == b or (math.isnan(a) and math.isnan(b))
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_cutoff_for_share_is_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    values = _budget_values(rng, rng.randint(0, 80))
+    share = rng.choice([0.0, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, rng.random()])
+    ours = v.cutoff_for_share(values, share)
+    theirs = ref_cutoffs.soglia_a_carico(values, share)
+    assert ours == theirs
+    assert v.cutoff_for_share(iter(values), share) == theirs
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_cutoff_at_most_is_limens(seed: int) -> None:
+    rng = random.Random(seed)
+    rows = [array("f", _budget_values(rng, rng.randint(0, 20))) for _ in range(rng.randint(0, 12))]
+    share = rng.choice([0.0, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, rng.random()])
+    ours = v.cutoff_at_most(rows, share)
+    assert _same(ours, ref_cutoffs.soglia_quota(rows, share))
+    assert _same(v.cutoff_at_most(iter([list(r) for r in rows]), share), ours)
+    n = sum(len(r) for r in rows)
+    fired = sum(x >= ours for r in rows for x in r)
+    assert fired <= round(share * n)
+
+
+def test_cutoff_for_share_ties_may_exceed_and_zero_never_fires() -> None:
+    assert v.cutoff_for_share([0.9, 0.3, 0.3, 0.3, 0.3, 0.1], 2 / 6) == (0.3, 5 / 6)
+    assert v.cutoff_for_share([0.0, 0.0, 0.0, 0.5], 0.75) == (0.5, 0.25)
+    assert v.cutoff_for_share([0.0, 0.0], 0.5) == (math.inf, 0.0)
+    assert v.cutoff_for_share([], 0.1) == (math.inf, 0.0)
+
+
+def test_cutoff_at_most_does_not_fire_zero() -> None:
+    rows = [array("f", [0.0, 0.0, 0.0]), array("f", [0.0, 0.5, 0.0])]
+    assert v.cutoff_at_most(rows, 0.5) == pytest.approx(0.5)
+
+
+def test_cutoff_at_most_rises_over_a_tie() -> None:
+    """Isotonic steps: asking 2 of 6 on a step of 4 does not fire 4 (Limen #483)."""
+    rows = [array("f", [0.9, 0.3, 0.3, 0.3, 0.3, 0.1])]
+    assert v.cutoff_at_most(rows, 2 / 6) == pytest.approx(0.9)
+    assert v.cutoff_at_most([[0.5, 0.5, 0.5]], 1 / 3) == math.inf
+
+
+def test_cutoff_at_most_of_share_zero_fires_nothing() -> None:
+    assert v.cutoff_at_most([array("f", [0.9, 0.1])], 0.0) == math.inf
+    assert v.cutoff_at_most([], 0.5) == math.inf
 
 
 # --------------------------------------------------------------------------- calibration

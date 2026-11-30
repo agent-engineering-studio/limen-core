@@ -13,6 +13,10 @@ that a measure in Limen, in a notebook or in a library gives the same answer.
 - **Contingency at a threshold:** :class:`Contingency`, with hit rate, false
   alarm ratio, specificity, TSS and CSI; :func:`threshold_for_recall` for the
   operating point that catches a given share of the events.
+- **Cutoff at an alert budget:** :func:`cutoff_for_share` (the cutoff that
+  fires a share of the values, and the share it really fires) and
+  :func:`cutoff_at_most` (the cutoff that fires *at most* a share of many
+  rows of values).
 - **Calibration:** :func:`brier` and :func:`reliability_bins`.
 - **Lead time:** :func:`mean_lead_hours`, and :func:`event_outcome`, the rules
   that call a warned event *ahead*, *at the same time*, *missed* or *not
@@ -26,8 +30,9 @@ Department.
 
 from __future__ import annotations
 
+import heapq
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
@@ -199,6 +204,62 @@ def threshold_for_recall(
     """
     positives = [s for s, y in zip(scores, labels, strict=True) if y]
     return quantile(positives, 1.0 - recall) if positives else None
+
+
+# --------------------------------------------------------------------------- alert budget
+
+
+def cutoff_for_share(values: Iterable[float], share: float) -> tuple[float, float]:
+    """The cutoff that fires the share ``share`` of ``values``, and the share it really fires.
+
+    The cutoff is the k-th highest value, ``k = max(1, round(share * n))``; a
+    value fires when it is ``>=`` the cutoff. On a tie at the k-th value the
+    share that really fires can exceed ``share``. Zero never fires: a cutoff
+    of zero or below rises to the lowest positive value, ``inf`` when there is
+    none. Without values the answer is ``(inf, 0.0)``.
+
+    Limen's gate at equal load (#243, #352): two variants compared on the
+    events they catch when they fire the same share of cells. It is the
+    cutoff of ``rainfall_thresholds.measure.cutoff_at_budget(values, share,
+    floor=0)``, but it also returns the share that really fires, does not
+    drop ``None`` or NaN and does not check ``share``. For a cutoff that
+    never fires more than the share, see :func:`cutoff_at_most`.
+    """
+    ordered = sorted(values, reverse=True)
+    k = max(1, round(share * len(ordered)))
+    cutoff = ordered[k - 1] if ordered else 0.0
+    if cutoff <= 0.0:
+        cutoff = min((x for x in ordered if x > 0.0), default=math.inf)
+    fired = sum(x >= cutoff for x in ordered) / len(ordered) if ordered else 0.0
+    return cutoff, fired
+
+
+def cutoff_at_most(rows: Iterable[Collection[float]], share: float) -> float:
+    """The cutoff that fires **at most** the share ``share`` of all the values of ``rows``.
+
+    ``rows`` are the values in pieces (one per hour, say, each a list or an
+    ``array``): they are read as one, with no copy, keeping only the
+    ``k + 1`` highest (``k = round(share * n)``). A value fires when it is
+    ``>=`` the cutoff. When the values tied at the k-th would fire more than
+    ``k``, the cutoff rises to the next higher distinct value (``inf`` when
+    there is none), so a calibrated score with many equal steps cannot win
+    by firing more (Limen #483). A share that rounds to no value, and a
+    cutoff of zero or below, give ``inf``: zero never fires.
+
+    Unlike :func:`cutoff_for_share` and
+    ``rainfall_thresholds.measure.cutoff_at_budget``, which keep the k-th
+    value and let a tie exceed the share, this one never exceeds it.
+    """
+    pieces = list(rows)
+    n = sum(len(r) for r in pieces)
+    k = round(share * n)
+    if k == 0:
+        return math.inf
+    top = heapq.nlargest(k + 1, (v for r in pieces for v in r))
+    cutoff = top[k - 1]
+    if len(top) > k and top[k] == cutoff:
+        cutoff = min((v for v in top[:k] if v > cutoff), default=math.inf)
+    return cutoff if cutoff > 0.0 else math.inf
 
 
 # --------------------------------------------------------------------------- calibration
@@ -432,6 +493,8 @@ __all__ = [
     "auc",
     "auc_of",
     "brier",
+    "cutoff_at_most",
+    "cutoff_for_share",
     "event_outcome",
     "lead_above_background",
     "mean_lead_hours",
