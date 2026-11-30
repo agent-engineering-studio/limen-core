@@ -38,7 +38,7 @@ functions and checked number by number against the code they come from.
 | `limen_core.iffi` | how far to trust the IFFI inventory in a municipality or a region, with the sentence that says it in Italian and English; the field names are Limen's JSON contract and stay in Italian (extra `idrogeo`) | the reliability table of `ispra-idrogeo` |
 | `limen_core.idrogeo_grounding` | the `source` of an IdroGEO answer, and the numbers of a text that its facts do not support or that are said of the wrong figure (extra `idrogeo`) | the grounding of `ispra-idrogeo`, with Limen's rules for `iffi` |
 | `limen_core.rain_grounding` | the rain numbers of a text that are invented, in the wrong unit or rounded the wrong way | the check of `rainfall-thresholds` |
-| `limen_core.verification` | how good a warning was: AUC, hit rate and false alarms, TSS, CSI, Brier, lead time, and whether an event was warned ahead of the background of its place | any score against any set of events |
+| `limen_core.verification` | how good a warning was: AUC, hit rate and false alarms, TSS, CSI, Brier, the cutoff at an alert budget, lead time, and whether an event was warned ahead of the background of its place | any score against any set of events |
 
 ```python
 from datetime import UTC, datetime

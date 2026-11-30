@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-30
+
+### Added
+
+- Two cutoffs at an alert budget in `limen_core.verification`, moved from
+  Limen's backtest with the same answers (numbers already published depend
+  on them):
+  - `cutoff_for_share(values, share) -> tuple[float, float]` (Limen's
+    `_soglia_a_carico`): the k-th highest value,
+    `k = max(1, round(share * n))`, and the share that really fires; a tie
+    may exceed the share, zero never fires, no values give `(inf, 0.0)`;
+  - `cutoff_at_most(rows, share) -> float` (Limen's `_soglia_quota`): the
+    cutoff that fires *at most* the share of all the values of `rows` (one
+    piece per hour, read as one with `heapq.nlargest`); on a tie at the
+    k-th value it rises to the next distinct value (Limen #483); a share
+    that rounds to nothing, or a cutoff of zero, gives `inf`.
+  Neither is `rainfall_thresholds.measure.cutoff_at_budget`, which keeps
+  the k-th value (as `cutoff_for_share` does) but drops `None`/NaN, checks
+  the budget and returns no share.
+
 ## [0.10.0] - 2026-11-29
 
 ### Added
