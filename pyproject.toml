@@ -1,6 +1,6 @@
 [project]
 name = "limen-core"
-version = "0.11.0"
+version = "0.11.1"
 description = "The joins of Limen: what rain, landslides, fires, floods and earthquakes mean together, as pure functions over the open-data libraries"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -34,7 +34,7 @@ idrogeo = ["ispra-idrogeo~=0.17.0"]
 # limen_core.evidence: what the libraries say about the cells ranked first,
 # read through their Python functions. Each is imported only when its reading runs.
 evidence = [
-    "dpc-radar[facts]~=0.7.0",
+    "dpc-radar[facts]~=0.8.0",
     "limen-core[idrogeo]",
     "ingv-shakemap~=0.5.0",
     "effis-client~=0.4.0",

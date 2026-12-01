@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-01
+
+### Changed
+
+- `dpc-radar[facts]~=0.8.0` (was `~=0.7.0`): 0.8.0 adds `dpc_radar.irene`, the
+  optional IRENE engine; nothing limen-core uses changed.
+
 ## [0.11.0] - 2026-11-30
 
 ### Added
