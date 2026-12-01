@@ -426,16 +426,16 @@ wheels = [
 
 [[package]]
 name = "dpc-radar"
-version = "0.7.0"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "numpy" },
     { name = "rasterio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/74/d7/3c8b62bfe030f370462ba2430c3733a57a7017837c6895c2c9a4fa004ef6/dpc_radar-0.7.0.tar.gz", hash = "sha256:e16ed3d63e1b988614a4a7ad77c35db656f95d15090934d3a220c399ecdf85a1", size = 2559786, upload-time = "2026-11-29T09:12:26.422Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d8/b6/f4b3c69f496595e7a28e0730f52e0f54fc4919b193368f00ea98e21b9ff2/dpc_radar-0.8.0.tar.gz", hash = "sha256:e24847970c2a2e9cc277cb55f7989de43e5d2a20030e77032c8411b01471aad9", size = 2562846, upload-time = "2026-12-01T18:08:48.909Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/00/7f74f64652ca1cf0504d872ee8c9dfc5cec67364adf1d21c81074c4bb9b8/dpc_radar-0.7.0-py3-none-any.whl", hash = "sha256:7d9fcbb9ea24203a7627acb37d234cbb8bd917a91df1c1840ff73e6e1c724b54", size = 2540037, upload-time = "2026-11-29T09:12:24.627Z" },
+    { url = "https://files.pythonhosted.org/packages/38/53/cd057e179c1315ce797577b82fa9be8fa0161a430c07a559b28acb9bf1f4/dpc_radar-0.8.0-py3-none-any.whl", hash = "sha256:2b2609748257436b3089529d7b7b111c21ad032f03aef1868f3bd9219ceb1615", size = 2543596, upload-time = "2026-12-01T18:08:47.355Z" },
 ]
 
 [package.optional-dependencies]
@@ -733,7 +733,7 @@ wheels = [
 
 [[package]]
 name = "limen-core"
-version = "0.11.0"
+version = "0.11.1"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -782,7 +782,7 @@ measure = [
 [package.metadata]
 requires-dist = [
     { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
-    { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.7.0" },
+    { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.8.0" },
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.4.0" },
     { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.12.0" },
