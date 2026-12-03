@@ -25,8 +25,10 @@ from rainfall_thresholds.check import Misquote, check_text
 def check_rain_text(text: str, facts: Any, *, question: str = "") -> list[Misquote]:
     """The numbers of ``text`` that are not facts of their unit. Empty: faithful.
 
-    Each :class:`Misquote` says the number as written, its unit, the fault
-    (``invented``, ``unit``, ``rounded``) and the nearest fact. A number such
+    Each :class:`Misquote` (the one of ``limen_common.check``, since
+    rainfall-thresholds 0.7) says the number as written (``said``), its
+    ``unit``, the ``fault`` (``invented``, ``unit``, ``rounded``) and the fact
+    it is closest to (``key``, ``fact``). A number such
     as ``10.10.26`` may raise :class:`ValueError`: a caller that only warns
     should catch it.
     """
