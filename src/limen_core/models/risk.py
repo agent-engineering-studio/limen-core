@@ -155,6 +155,14 @@ class SeismicHistoryEvent(_Frozen):
     magnitude: float = Field(..., gt=0.0)
     distance_km: float = Field(..., ge=0.0)
     pga_g: float = Field(..., ge=0.0, description="Local PGA in units of g")
+    #: How far to believe ``pga_g`` (#27), from ``ingv_shakemap`` (``trust_at``,
+    #: ``sample_pga``, ``estimate_pga``): the standard deviation of ln PGA
+    #: (``STDPGA``), the map's status (``automatic`` until reviewed), and
+    #: ``estimated`` when no map exists and the PGA is a model's. ``None``:
+    #: not known, and the PGA counts as before.
+    sigma_ln_pga: float | None = Field(default=None, ge=0.0)
+    map_status: str | None = None
+    estimated: bool = False
 
 
 class DynamicInputs(_Frozen):
@@ -259,6 +267,15 @@ LANDSLIDE_SIGNALS: tuple[str, ...] = ("pioggia", "api", "umidita_suolo")
 #: (its term counts 0), ``pericolo_idraulico`` False a cell without the ISPRA
 #: flood hazard class (H counts 0).
 LANDSLIDE_FALLBACKS: tuple[str, ...] = ("soglia_regionale", "pai", "pericolo_idraulico")
+
+#: Where the PGA that makes E comes from (#27), by the id
+#: :meth:`ComponentBreakdown.segnali` gives them. Present only when E > 0 and
+#: the deciding earthquake says where its PGA comes from (absent otherwise,
+#: so a row of before reads the same): ``mappa_rivista`` True for a reviewed
+#: ShakeMap, False for an automatic one; ``pga_da_mappa`` False for a PGA
+#: estimated by a model with no map. Each lowers ``affidabilita()`` with the
+#: fallbacks.
+SEISMIC_SIGNALS: tuple[str, ...] = ("mappa_rivista", "pga_da_mappa")
 
 
 class StaticBreakdown(_Frozen):
@@ -607,7 +624,11 @@ class ComponentBreakdown(HazardBreakdown):
 
 
 #: The fallbacks that are not a static term: ``pai`` is one, and is said there.
-_RIPIEGHI_NON_STATICI: tuple[str, ...] = ("soglia_regionale", "pericolo_idraulico")
+_RIPIEGHI_NON_STATICI: tuple[str, ...] = (
+    "soglia_regionale",
+    "pericolo_idraulico",
+    *SEISMIC_SIGNALS,
+)
 
 #: Why a missing landslide signal matters, in words a person can check.
 _MOTIVI_SEGNALE: dict[str, str] = {
@@ -617,6 +638,8 @@ _MOTIVI_SEGNALE: dict[str, str] = {
     "soglia_regionale": "soglia nazionale: l'AOI non ha una curva regionale",
     "pai": "PAI assente: il termine PAI vale 0",
     "pericolo_idraulico": "pericolo idraulico sconosciuto: H vale 0",
+    "mappa_rivista": "ShakeMap automatica, non ancora rivista: la PGA di E può cambiare",
+    "pga_da_mappa": "nessuna ShakeMap: la PGA di E è una stima del modello (GMPE)",
 }
 
 
@@ -916,6 +939,7 @@ class RiskScore(_Frozen, Generic[BreakdownT_co]):  # noqa: UP046
 __all__: Sequence[str] = (
     "LANDSLIDE_FALLBACKS",
     "LANDSLIDE_SIGNALS",
+    "SEISMIC_SIGNALS",
     "STATIC_TERMS",
     "AnyHazardBreakdown",
     "BreakdownT_co",

@@ -394,6 +394,21 @@ class SogliaPioggiaSismica(_StrictModel):
     lookback_giorni: int = Field(..., gt=0)
 
 
+class PgaDiscountBlock(_StrictModel):
+    """How much of a PGA that is not a reviewed ShakeMap counts (#27).
+
+    ``pga · exp(-sigma_z · sigma)``, sigma the standard deviation of ln PGA
+    (ShakeMap ``STDPGA``, 0.776 for the Bindi et al. 2011 estimate):
+    ``sigma_z`` 1 is the low end of the 68 % range. Without a sigma, the PGA
+    times ``factor_without_sigma``. DA TARARE / to calibrate: no backtest of
+    E on automatic maps or estimates yet (EMS mass-movement polygons of
+    earthquake activations, #27).
+    """
+
+    sigma_z: float = Field(..., ge=0.0)
+    factor_without_sigma: float = Field(..., gt=0.0, le=1.0)
+
+
 class SeismicBlock(_StrictModel):
     tau_days: float = Field(..., gt=0.0)
     min_magnitude: float = Field(..., gt=0.0)
@@ -403,6 +418,12 @@ class SeismicBlock(_StrictModel):
     pga_min_g: float = Field(..., gt=0.0)
     # Assente: la pioggia non sente i terremoti, e il motore è quello di prima.
     soglia_pioggia: SogliaPioggiaSismica | None = None
+    #: ShakeMap ``automatic``, non ancora rivista (#27). Assente: conta come una
+    #: rivista, come prima.
+    automatic_maps: PgaDiscountBlock | None = None
+    #: PGA stimata da un modello (``ingv_shakemap.estimate_pga``) per un evento
+    #: senza ShakeMap (#27). Assente: non conta, come prima.
+    estimates: PgaDiscountBlock | None = None
 
     @property
     def giorni_da_leggere(self) -> int:

@@ -8,6 +8,32 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The seismic factor knows how far to believe its PGA (#27).
+  `SeismicHistoryEvent` (and `seismic.Shaking`) gain `sigma_ln_pga`
+  (ShakeMap `STDPGA`, ln g), `map_status` (`automatic` until reviewed) and
+  `estimated` (no map, a model's PGA: `ingv_shakemap.estimate_pga`), all
+  optional; `seismic.shaking_from(origin_time, magnitude, value)` builds a
+  `Shaking` from an `ingv_shakemap` `PgaValue`. Two calibration options in
+  the landslide `seismic` block, **off by default** (DA TARARE / to
+  calibrate: no backtest on EMS mass-movement polygons of earthquake
+  activations yet), each a `PgaDiscountBlock` (`sigma_z`,
+  `factor_without_sigma`): the PGA counts at `pga · exp(-sigma_z · sigma)`
+  (`sigma_z` 1 is the low end of the 68 % range), or at
+  `factor_without_sigma` of it without a sigma:
+  - `seismic.automatic_maps`: applies to automatic ShakeMaps. Absent: they
+    count as reviewed ones, as before.
+  - `seismic.estimates`: estimated PGAs count, discounted. Absent: they do
+    not count, as before (an event without a map contributed nothing).
+  The same PGA feeds E and the rain-threshold reduction (#441). A reviewed
+  map, or a PGA that does not say where it comes from, counts as it is: no
+  score changes with the default configuration. `seismic.counted_pga`,
+  `pga_source`, `strongest_source`, `scoring.seismic_decay.fonte_pga`.
+- Where the PGA of E comes from is a signal (`SEISMIC_SIGNALS`), present only
+  when E > 0 and the deciding earthquake says it: `mappa_rivista` (True for a
+  reviewed ShakeMap, False for an automatic one) and `pga_da_mappa` (False for
+  an estimate). Each joins the fallback part of `affidabilita()` with its
+  reason. Flags only: with the default configuration an automatic map now
+  lowers the reliability of a score whose number does not change.
 - `limen_core.backtest`, a backtest harness for every engine (#23). A
   `Sample` is one cell at one instant with the engine's inputs and its strata;
   `label_samples` calls it a case when an event hit its cell within the
