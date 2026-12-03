@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
+from limen_common.stats import quantile as _common_quantile
 from rainfall_thresholds import auc as _auc
 
 
@@ -182,16 +183,19 @@ class Contingency:
 
 
 def quantile(values: Sequence[float], q: float) -> float:
-    """The ``q`` quantile with linear interpolation (numpy's default)."""
-    if not values:
-        raise ValueError("no values")
+    """The ``q`` quantile with linear interpolation (numpy's default).
+
+    A thin alias of :func:`limen_common.stats.quantile` (method ``"linear"``)
+    that keeps this module's contract: ``NaN`` is left out, as there, but with
+    no value left the answer is a ``ValueError``, not ``None``. An infinite
+    value is a ``ValueError`` too.
+    """
     if not 0.0 <= q <= 1.0:
         raise ValueError(f"q must be in [0, 1], got {q}")
-    ordered = sorted(values)
-    h = (len(ordered) - 1) * q
-    lo = math.floor(h)
-    hi = min(lo + 1, len(ordered) - 1)
-    return ordered[lo] + (h - lo) * (ordered[hi] - ordered[lo])
+    result = _common_quantile(values, q)
+    if result is None:
+        raise ValueError("no values")
+    return result
 
 
 def threshold_for_recall(

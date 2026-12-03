@@ -19,12 +19,14 @@ classifiers = [
     "Typing :: Typed",
 ]
 # The scoring engines validate their calibration with pydantic, read it from
-# YAML, and build their rain events with rainfall-thresholds.
+# YAML, and build their rain events with rainfall-thresholds; limen-common
+# holds the helpers every Limen library shares (one quantile).
 dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "rainfall-thresholds~=0.7.0",
     "fwi-chain~=2.1",
+    "limen-common~=0.1",
 ]
 
 [project.optional-dependencies]

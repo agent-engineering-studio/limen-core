@@ -126,6 +126,26 @@ def test_quantile_is_numpys() -> None:
         assert v.quantile(xs, q) == pytest.approx(float(np.quantile(xs, q)), abs=1e-12)
 
 
+def test_quantile_is_limen_commons_and_keeps_its_contract() -> None:
+    from limen_common.stats import quantile as common
+
+    rng = random.Random(11)
+    for _ in range(200):
+        xs = [rng.uniform(-5.0, 5.0) for _ in range(rng.randint(1, 40))]
+        q = rng.random()
+        assert v.quantile(xs, q) == common(xs, q)
+    with pytest.raises(ValueError):
+        v.quantile([], 0.5)
+    with pytest.raises(ValueError):
+        v.quantile([float("nan")], 0.5)
+    with pytest.raises(ValueError):
+        v.quantile([1.0, float("inf")], 0.5)
+    with pytest.raises(ValueError):
+        v.quantile([1.0], 1.5)
+    # NaN is not a value: it is left out.
+    assert v.quantile([1.0, float("nan"), 3.0], 0.5) == 2.0
+
+
 def test_csi_counts_hits_over_everything_but_quiet() -> None:
     c = v.Contingency(hits=2, false_alarms=1, misses=1, correct_negatives=96)
     assert c.csi == 0.5

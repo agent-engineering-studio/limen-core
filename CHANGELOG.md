@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `limen-common~=0.1` is now a direct dependency (it was only reached through
+  the libraries). `verification.quantile` is a thin alias of
+  `limen_common.stats.quantile` (linear interpolation, numpy's default): same
+  name, same results on finite values, and still a `ValueError` on no values
+  or a `q` outside [0, 1] (#30). Two changes of behaviour: a `NaN` is now left
+  out instead of being sorted in, so a list of only `NaN` raises
+  `ValueError("no values")`; an infinite value raises `ValueError` (an error
+  upstream, not a measurement). `threshold_for_recall` follows.
+  limen-core keeps no copy of the EFFIS danger classes (the wildfire engine
+  uses its own regional classes and a calibrated `very_high.fwi_min`), so
+  `limen_common.danger` has nothing to replace here; `Reliability` is left to
+  #19/#21.
+
 ### Fixed
 
 - Measured-sensor overrides normalise each reading against its own scale
