@@ -791,6 +791,7 @@ version = "0.14.0"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
+    { name = "limen-common" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "rainfall-thresholds" },
@@ -849,6 +850,7 @@ requires-dist = [
     { name = "imageserver-export", marker = "extra == 'evidence'", specifier = "~=0.4.0" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },
+    { name = "limen-common", specifier = "~=0.1" },
     { name = "limen-core", extras = ["idrogeo"], marker = "extra == 'evidence'" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
