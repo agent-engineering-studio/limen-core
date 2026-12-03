@@ -105,7 +105,11 @@ def engine() -> MultiFactorScoringEngine:
 @pytest.mark.parametrize("case", sorted(_CASES))
 def test_the_numbers_are_those_of_before(engine: MultiFactorScoringEngine, case: str) -> None:
     r = engine.score(_CASES[case])
-    assert (r.score, r.breakdown.m, r.breakdown.s) == _BEFORE[case]
+    # Same numbers as before, to the last digits a libm can differ in
+    # (the sensor case goes through log10 and differs in its last bits on Linux).
+    assert (r.score, r.breakdown.m, r.breakdown.s) == pytest.approx(
+        _BEFORE[case], rel=1e-12, abs=1e-15
+    )
 
 
 def test_fully_measured_says_so(engine: MultiFactorScoringEngine) -> None:
