@@ -116,7 +116,7 @@ def test_parameters_that_make_no_sense(bad: dict[str, float]) -> None:
         "pga_min_g": 0.02,
     }
     with pytest.raises(ValueError, match="must be > 0"):
-        SeismicParams(**{**fields, **bad})
+        SeismicParams(**{**fields, **bad})  # type: ignore[arg-type]
 
 
 def test_a_memory_that_makes_no_sense() -> None:

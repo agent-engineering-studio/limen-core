@@ -26,10 +26,16 @@ from datetime import datetime
 
 from limen_core import seismic as _s
 from limen_core.models.risk import SeismicHistoryEvent
-from limen_core.scoring.regional_thresholds import SeismicBlock
+from limen_core.scoring.regional_thresholds import PgaDiscountBlock, SeismicBlock
 
 # The computations are those of :mod:`limen_core.seismic`; this module keeps
 # Limen's names and its configuration blocks.
+
+
+def _discount(block: PgaDiscountBlock | None) -> _s.PgaDiscount | None:
+    if block is None:
+        return None
+    return _s.PgaDiscount(sigma_z=block.sigma_z, factor_without_sigma=block.factor_without_sigma)
 
 
 def _params(block: SeismicBlock) -> _s.SeismicParams:
@@ -40,11 +46,23 @@ def _params(block: SeismicBlock) -> _s.SeismicParams:
         pga_threshold_g=block.pga_threshold_g,
         pga_scale_g=block.pga_scale_g,
         pga_min_g=block.pga_min_g,
+        automatic_maps=_discount(block.automatic_maps),
+        estimates=_discount(block.estimates),
     )
 
 
 def _shakings(events: Iterable[SeismicHistoryEvent]) -> list[_s.Shaking]:
-    return [_s.Shaking(ev.origin_time, ev.magnitude, ev.pga_g) for ev in events]
+    return [
+        _s.Shaking(
+            ev.origin_time,
+            ev.magnitude,
+            ev.pga_g,
+            sigma_ln_pga=ev.sigma_ln_pga,
+            map_status=ev.map_status,
+            estimated=ev.estimated,
+        )
+        for ev in events
+    ]
 
 
 def pga_local(
@@ -91,6 +109,19 @@ def riduzione_soglia_pioggia(
     )
 
 
+def fonte_pga(
+    events: Iterable[SeismicHistoryEvent],
+    *,
+    as_of: datetime,
+    seismic: SeismicBlock,
+) -> _s.PgaSource | None:
+    """Da dove viene la PGA che fa E (#27): ``reviewed``, ``automatic``, ``estimated``.
+
+    ``None`` senza un evento che conti, o quando l'evento non dice da dove viene.
+    """
+    return _s.strongest_source(_shakings(events), as_of=as_of, params=_params(seismic))
+
+
 def compute_seismic(
     events: Iterable[SeismicHistoryEvent],
     *,
@@ -99,3 +130,14 @@ def compute_seismic(
 ) -> tuple[float, float]:
     """Convenience: returns ``(pga_local_g, seismic_factor)``."""
     return _s.seismic(_shakings(events), as_of=as_of, params=_params(seismic))
+
+
+def segnali_pga(fonte: _s.PgaSource | None) -> dict[str, bool]:
+    """I segnali di :data:`limen_core.models.risk.SEISMIC_SIGNALS` per una fonte (#27)."""
+    if fonte == "estimated":
+        return {"pga_da_mappa": False}
+    if fonte == "automatic":
+        return {"mappa_rivista": False}
+    if fonte == "reviewed":
+        return {"mappa_rivista": True}
+    return {}

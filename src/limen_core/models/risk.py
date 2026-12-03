@@ -110,6 +110,23 @@ class StaticFactors(_Frozen):
     velocita_verticale_p10_mmy: float | None = None
 
 
+#: Which rain an hour is (#25). The first three are the rains
+#: rainfall-thresholds fits its lines on (``rainfall_thresholds.Rain``): rain
+#: gauges, the DPC radar alone (IT-DPC-SRI), the DPC «Merging» (radar and
+#: gauges). ``model`` is a weather model, analysis or forecast (Open-Meteo,
+#: ICON-2I).
+RainKind = Literal["gauges", "radar_sri", "merging", "model"]
+
+#: The rains that are measured, not modelled: none can be after the
+#: valuation time.
+OBSERVED_RAINS: tuple[RainKind, ...] = ("gauges", "radar_sri", "merging")
+
+#: The rains the landslide trigger reads against a line of their own (#25):
+#: a series with one of them is split by rain. Gauges and model rain are
+#: read, as before, against the Caine curve of the calibration.
+RADAR_RAINS: tuple[RainKind, ...] = ("radar_sri", "merging")
+
+
 class RainfallSample(_Frozen):
     """One hourly rainfall observation (mm).
 
@@ -118,10 +135,14 @@ class RainfallSample(_Frozen):
     dry (#19). The event reconstruction keeps such an hour inside the event,
     as rainfall-thresholds does, and the event then says its total is a lower
     bound.
+
+    ``rain`` says which rain the hour is (#25). ``None`` is not said, and
+    reads as before: model rain against the Caine curve of the calibration.
     """
 
     timestamp: datetime
     precipitation_mm: float | None = Field(..., ge=0.0)
+    rain: RainKind | None = None
 
 
 class RainfallSeries(_Frozen):
@@ -146,6 +167,11 @@ class RainfallSeries(_Frozen):
         """The hours in the series that were not measured."""
         return sum(1 for s in self.samples if s.precipitation_mm is None)
 
+    @property
+    def rains(self) -> frozenset[RainKind]:
+        """The rains of the series (#25); an hour not labelled counts as ``model``."""
+        return frozenset(s.rain or "model" for s in self.samples)
+
 
 class SeismicHistoryEvent(_Frozen):
     """One past seismic event relevant to a cell (within the lookback window)."""
@@ -155,6 +181,14 @@ class SeismicHistoryEvent(_Frozen):
     magnitude: float = Field(..., gt=0.0)
     distance_km: float = Field(..., ge=0.0)
     pga_g: float = Field(..., ge=0.0, description="Local PGA in units of g")
+    #: How far to believe ``pga_g`` (#27), from ``ingv_shakemap`` (``trust_at``,
+    #: ``sample_pga``, ``estimate_pga``): the standard deviation of ln PGA
+    #: (``STDPGA``), the map's status (``automatic`` until reviewed), and
+    #: ``estimated`` when no map exists and the PGA is a model's. ``None``:
+    #: not known, and the PGA counts as before.
+    sigma_ln_pga: float | None = Field(default=None, ge=0.0)
+    map_status: str | None = None
+    estimated: bool = False
 
 
 class DynamicInputs(_Frozen):
@@ -207,6 +241,31 @@ class DynamicInputs(_Frozen):
     # V1.5 — per-cell in-situ aggregate. Absent on cells without sensors;
     # the engine then runs the pure V1 path for that cell.
     sensor_features: SensorFeatures | None = None
+    #: The GloFAS evidence of the node's river (#26), from
+    #: :func:`limen_core.flood.fluvial_evidence`: the share of the ensemble
+    #: members at the level the peak reaches, the runs in a row that forecast
+    #: it, and the size of the river (``glofas_ewds.trust(...).size``). Read
+    #: only by the flood engine's ``fluvial.ensemble`` and
+    #: ``fluvial.small_rivers`` blocks. ``None`` = not read.
+    river_members_share: float | None = Field(default=None, ge=0.0, le=1.0)
+    river_runs_in_a_row: int | None = Field(default=None, ge=0)
+    river_size: Literal["large", "medium", "small", "none"] | None = None
+
+    @model_validator(mode="after")
+    def _observed_rain_not_after_valuation(self) -> DynamicInputs:
+        # #25: nothing measures the future. An observed hour after the
+        # valuation time is a wrong label (a forecast is `model`).
+        late = [
+            s.timestamp
+            for s in self.rainfall.samples
+            if s.rain in OBSERVED_RAINS and s.timestamp > self.valuation_time
+        ]
+        if late:
+            raise ValueError(
+                f"rain labelled as observed after the valuation time {self.valuation_time}: "
+                f"{late[0]} (a forecast is rain='model')"
+            )
+        return self
 
 
 class IffiInventario(_Frozen):
@@ -279,6 +338,15 @@ LANDSLIDE_SIGNALS: tuple[str, ...] = ("pioggia", "api", "umidita_suolo")
 #: flood hazard class (H counts 0).
 LANDSLIDE_FALLBACKS: tuple[str, ...] = ("soglia_regionale", "pai", "pericolo_idraulico")
 
+#: Where the PGA that makes E comes from (#27), by the id
+#: :meth:`ComponentBreakdown.segnali` gives them. Present only when E > 0 and
+#: the deciding earthquake says where its PGA comes from (absent otherwise,
+#: so a row of before reads the same): ``mappa_rivista`` True for a reviewed
+#: ShakeMap, False for an automatic one; ``pga_da_mappa`` False for a PGA
+#: estimated by a model with no map. Each lowers ``affidabilita()`` with the
+#: fallbacks.
+SEISMIC_SIGNALS: tuple[str, ...] = ("mappa_rivista", "pga_da_mappa")
+
 
 class StaticBreakdown(_Frozen):
     susc_ispra: float = Field(..., ge=0.0, le=1.0)
@@ -330,6 +398,36 @@ class EventoPioggia(_Frozen):
         return self.ore_non_misurate > 0 or self.bordi_non_misurati
 
 
+class InnescoPioggia(_Frozen):
+    """One rain of the series against the line of that rain (#25).
+
+    When the series carries radar or Merging hours the trigger reads each
+    rain apart: for one rain, the hours of the others are not measured. The
+    line is the Caine curve of the calibration for gauges and model rain
+    (``soglia_fonte="caine"``), the line rainfall-thresholds fitted on that
+    rain otherwise (``"rainfall-thresholds"``, ``choose_threshold``).
+    ``soglia_alpha`` is the line as used: lowered by a recent earthquake and,
+    where no line was fitted on that rain, scaled by ``radar_gauge_factor``.
+    """
+
+    pioggia: RainKind
+    caine_excess: float = Field(..., ge=0.0)
+    soglia_alpha: float = Field(..., gt=0.0)
+    soglia_beta: float
+    soglia_fonte: Literal["caine", "rainfall-thresholds"]
+    #: The area of the line: a macroregion of the calibration, or the area
+    #: rainfall-thresholds resolved (a region, a macroregion, ``italy``).
+    area: str
+    #: Whether the line was fitted on this rain in this area; ``None`` for the
+    #: Caine curve of the calibration, which does not say.
+    soglia_tarata: bool | None = None
+    #: The scale applied to a line fitted on another rain (1 = none).
+    radar_gauge_factor: float = Field(default=1.0, gt=0.0)
+    #: rainfall-thresholds' reasons when the line is not calibrated there.
+    motivi: tuple[str, ...] = ()
+    evento_pioggia: EventoPioggia | None = None
+
+
 class MeteoBreakdown(_Frozen):
     caine_excess: float = Field(..., ge=0.0)
     caine_norm: float = Field(..., ge=0.0, le=1.0)
@@ -355,6 +453,11 @@ class MeteoBreakdown(_Frozen):
     #: placeholders. ``None`` = not recorded (rows written before), which
     #: reads as "no signals", not as "missing".
     segnali: dict[str, bool] | None = None
+    #: #25: each rain of the series against its own line, when the series
+    #: has radar or Merging hours; ``caine_excess`` and ``evento_pioggia``
+    #: above are then those of the rain furthest above its line. ``None`` =
+    #: one rain, read as before.
+    per_pioggia: tuple[InnescoPioggia, ...] | None = None
 
 
 class KinematicBreakdown(_Frozen):
@@ -549,7 +652,7 @@ class ComponentBreakdown(HazardBreakdown):
             "meteo_terms": self.meteo_terms.model_dump(
                 exclude={
                     campo
-                    for campo in ("cumulata_norm", "evento_pioggia", "segnali")
+                    for campo in ("cumulata_norm", "evento_pioggia", "segnali", "per_pioggia")
                     if getattr(self.meteo_terms, campo) is None
                 }
             ),
@@ -601,6 +704,12 @@ class ComponentBreakdown(HazardBreakdown):
                     + (" e bordi non misurati" if evento.bordi_non_misurati else "")
                     + ": la cumulata è un minimo"
                 )
+            # #25: a line not fitted on that rain there is said, not hidden.
+            motivi.extend(
+                f"soglia della pioggia {p.pioggia} non tarata su quella pioggia in {p.area}"
+                for p in self.meteo_terms.per_pioggia or ()
+                if p.soglia_tarata is False
+            )
             if self.measured():
                 parti.append(Reliability.of(sum(segnali.values()) / len(segnali), *motivi))
             else:
@@ -639,7 +748,18 @@ class ComponentBreakdown(HazardBreakdown):
         raw = dict(payload)
         meteo = raw.get("meteo_terms")
         if isinstance(meteo, dict) and isinstance(meteo.get("measured_overrides"), list):
-            raw["meteo_terms"] = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
+            meteo = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
+            raw["meteo_terms"] = meteo
+        if isinstance(meteo, dict) and isinstance(meteo.get("per_pioggia"), list):
+            raw["meteo_terms"] = {
+                **meteo,
+                "per_pioggia": tuple(
+                    {**p, "motivi": tuple(p["motivi"])}
+                    if isinstance(p, dict) and isinstance(p.get("motivi"), list)
+                    else p
+                    for p in meteo["per_pioggia"]
+                ),
+            }
         static = raw.get("static_terms")
         if isinstance(static, dict) and isinstance(static.get("ignoti"), list):
             raw["static_terms"] = {**static, "ignoti": tuple(static["ignoti"])}
@@ -647,7 +767,11 @@ class ComponentBreakdown(HazardBreakdown):
 
 
 #: The fallbacks that are not a static term: ``pai`` is one, and is said there.
-_RIPIEGHI_NON_STATICI: tuple[str, ...] = ("soglia_regionale", "pericolo_idraulico")
+_RIPIEGHI_NON_STATICI: tuple[str, ...] = (
+    "soglia_regionale",
+    "pericolo_idraulico",
+    *SEISMIC_SIGNALS,
+)
 
 #: Why a missing landslide signal matters, in words a person can check.
 _MOTIVI_SEGNALE: dict[str, str] = {
@@ -657,6 +781,8 @@ _MOTIVI_SEGNALE: dict[str, str] = {
     "soglia_regionale": "soglia nazionale: l'AOI non ha una curva regionale",
     "pai": "PAI assente: il termine PAI vale 0",
     "pericolo_idraulico": "pericolo idraulico sconosciuto: H vale 0",
+    "mappa_rivista": "ShakeMap automatica, non ancora rivista: la PGA di E può cambiare",
+    "pga_da_mappa": "nessuna ShakeMap: la PGA di E è una stima del modello (GMPE)",
 }
 
 
@@ -778,6 +904,17 @@ class FloodBreakdown(HazardBreakdown):
     post_fire_multiplier: float = Field(default=1.0, ge=1.0)
     months_since_fire: float | None = Field(default=None, ge=0.0)
 
+    #: The GloFAS checks of the fluvial branch (#26), ``None`` when the
+    #: ``fluvial.ensemble`` and ``fluvial.small_rivers`` blocks are both off.
+    #: The trigger before them, the reasons of :func:`limen_core.flood.hold_back`
+    #: acted on, and one signal per block on: ``accordo_ensemble`` (False: the
+    #: branch was discounted) and ``fiume_visibile`` (False: a river too small,
+    #: or none, so the branch was set to 0 and the pluvial path speaks; or a
+    #: size not known).
+    fluvial_unweighted: float | None = Field(default=None, ge=0.0, le=1.0)
+    fluvial_hold_back: tuple[str, ...] | None = None
+    segnali_fiume: dict[str, bool] | None = None
+
     def components(self) -> dict[str, float]:
         return {
             "Suscettibilità": self.susceptibility,
@@ -806,6 +943,10 @@ class FloodBreakdown(HazardBreakdown):
                 for k, v in (
                     ("rain_observed_years", self.rain_observed_years),
                     ("rain_ahead_mm", self.rain_ahead_mm),
+                    # #26: only with the GloFAS blocks on.
+                    ("fluvial_unweighted", self.fluvial_unweighted),
+                    ("fluvial_hold_back", self.fluvial_hold_back),
+                    ("segnali_fiume", self.segnali_fiume),
                 )
                 if v is not None
             },
@@ -824,7 +965,40 @@ class FloodBreakdown(HazardBreakdown):
         return self.rain_mm is not None or self.discharge_ratio is not None
 
     def segnali(self) -> dict[str, bool]:
-        return {"pioggia": self.rain_mm is not None, "portata": self.discharge_ratio is not None}
+        return {
+            "pioggia": self.rain_mm is not None,
+            "portata": self.discharge_ratio is not None,
+            **(self.segnali_fiume or {}),
+        }
+
+    def affidabilita(self) -> Reliability | None:
+        if not self.segnali_fiume:
+            return super().affidabilita()
+        segnali = self.segnali()
+        mancanti = tuple(
+            _MOTIVI_FIUME.get(nome, f"{nome} non arrivato")
+            for nome, ok in segnali.items()
+            if not ok
+        )
+        if not self.measured():
+            return Reliability.not_measured(*mancanti)
+        return Reliability.of(sum(segnali.values()) / len(segnali), *mancanti)
+
+    @classmethod
+    def from_factors(cls, payload: dict[str, Any]) -> Self:
+        raw = dict(payload)
+        if isinstance(raw.get("fluvial_hold_back"), list):
+            raw["fluvial_hold_back"] = tuple(raw["fluvial_hold_back"])
+        return super().from_factors(raw)
+
+
+#: Why a GloFAS check of the flood breakdown lowers the reliability (#26).
+_MOTIVI_FIUME: dict[str, str] = {
+    "accordo_ensemble": "ensemble GloFAS poco concorde o alla prima corsa: ramo fluviale scontato",
+    "fiume_visibile": (
+        "fiume troppo piccolo per GloFAS, assente o di taglia ignota: vale il ramo pluviale"
+    ),
+}
 
 
 #: The concrete breakdowns, discriminated by ``hazard_type``. Pydantic needs
@@ -908,6 +1082,9 @@ class RiskScore(_Frozen, Generic[BreakdownT_co]):  # noqa: UP046
 __all__: Sequence[str] = (
     "LANDSLIDE_FALLBACKS",
     "LANDSLIDE_SIGNALS",
+    "OBSERVED_RAINS",
+    "RADAR_RAINS",
+    "SEISMIC_SIGNALS",
     "STATIC_TERMS",
     "AnyHazardBreakdown",
     "BreakdownT_co",
@@ -920,8 +1097,10 @@ __all__: Sequence[str] = (
     "HazardBreakdown",
     "IffiInventario",
     "IffiStrato",
+    "InnescoPioggia",
     "KinematicBreakdown",
     "MeteoBreakdown",
+    "RainKind",
     "RainfallSample",
     "RainfallSeries",
     "RiskLevel",

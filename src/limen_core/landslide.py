@@ -31,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from rainfall_thresholds import (
     EventAssessment,
     PowerLawThreshold,
+    Rain,
     RainSource,
     event_against_threshold,
     point_series,
@@ -90,6 +91,7 @@ def assess(
     radar_gauge_factor: float = 1.0,
     choice: str = "latest",
     label: str | None = None,
+    rain: Rain | None = None,
 ) -> EventAssessment | None:
     """The rainfall event before ``instant`` at ``point`` against the threshold of the place.
 
@@ -98,20 +100,25 @@ def assess(
     radar against a threshold calibrated on gauges) and finds the event of the
     last ``hours`` hours. ``choice`` is ``"latest"`` (the event that ended
     last) or ``"strongest"``. ``None`` when those hours hold no event.
-    Calibration (``hours``, ``no_rain_break_hours``, ``min_event_mm``, the
-    factors) is the caller's.
+    ``rain`` is the rain ``source`` measures (#25): rainfall-thresholds then
+    refuses a line fitted on another rain (``ValueError``) unless
+    ``radar_gauge_factor`` bridges a gauge line. Pass the line of that rain,
+    ``rainfall_thresholds.choose_threshold(region, rain=rain).threshold``, and
+    no factor. ``None`` checks nothing, as before. Calibration (``hours``,
+    ``no_rain_break_hours``, ``min_event_mm``, the factors) is the caller's.
     """
     if choice not in ("latest", "strongest"):
         raise ValueError(f"choice must be 'latest' or 'strongest', got {choice!r}")
-    rain = rain_before(source, point, instant, hours=hours)
+    hours_read = rain_before(source, point, instant, hours=hours)
     return event_against_threshold(
-        rain,
+        hours_read,
         lowered(threshold, reduction=seismic_reduction),
         no_rain_break_hours=no_rain_break_hours,
         min_event_mm=min_event_mm,
         choice="latest" if choice == "latest" else "strongest",
         source=label,
         radar_gauge_factor=radar_gauge_factor,
+        rain=rain,
     )
 
 

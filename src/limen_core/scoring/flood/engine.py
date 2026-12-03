@@ -33,8 +33,10 @@ from __future__ import annotations
 
 from limen_core.cascades import CascadeRules, load_cascades
 from limen_core.cascades.rules import post_fire_flood_multiplier
+from limen_core.flood import FluvialEvidence, hold_back
 from limen_core.models.risk import (
     CellFeatureBundle,
+    DynamicInputs,
     FloodBreakdown,
     RiskScore,
 )
@@ -45,7 +47,7 @@ from limen_core.scoring.flood.trigger import (
     rarity_trigger,
     soglie_pioggia,
 )
-from limen_core.scoring.regional_thresholds import FloodThresholds
+from limen_core.scoring.regional_thresholds import FloodThresholds, FluvialBlock
 
 
 class FloodScoringEngine(ScoringEngine[FloodBreakdown]):
@@ -117,7 +119,8 @@ class FloodScoringEngine(ScoringEngine[FloodBreakdown]):
         )
         pluvial = min(pluvial * post_fire, 1.0)
 
-        fluvial = fluvial_trigger(dyn.river_discharge_ratio, fluvial=t.fluvial)
+        fluvial_unweighted = fluvial_trigger(dyn.river_discharge_ratio, fluvial=t.fluvial)
+        fluvial, hold, segnali_fiume = _glofas_checks(fluvial_unweighted, dyn, t.fluvial)
 
         # La mappa ISPRA dice dove esce un fiume, non dove un nubifragio allaga
         # una strada (#198): fuori dalla mappa il ramo pluviale ha una
@@ -167,9 +170,67 @@ class FloodScoringEngine(ScoringEngine[FloodBreakdown]):
                 rain_saturation_mm=soglie[1],
                 post_fire_multiplier=post_fire,
                 months_since_fire=dyn.months_since_fire,
+                fluvial_unweighted=None if segnali_fiume is None else fluvial_unweighted,
+                fluvial_hold_back=hold,
+                segnali_fiume=segnali_fiume,
             ),
             model_version=t.model_version,
         )
+
+
+#: The reasons of ``hold_back`` that speak of the ensemble, and of the river's size.
+_ENSEMBLE_REASONS = frozenset({"few_members", "first_run"})
+_SIZE_REASONS = frozenset({"no_river", "river_blind_to_flash"})
+
+
+def _glofas_checks(
+    fluvial: float, dyn: DynamicInputs, cfg: FluvialBlock
+) -> tuple[float, tuple[str, ...] | None, dict[str, bool] | None]:
+    """The fluvial trigger after the GloFAS checks (#26), the reasons acted on, the signals.
+
+    Both blocks off: the trigger as it is, ``None``, ``None`` -- the engine
+    of before. ``small_rivers`` on: a river of a blind size, or none, sets
+    the trigger to 0 (the score is then the pluvial path's). ``ensemble`` on:
+    few members or a first run multiply it by ``held_back_factor``. The
+    reasons are :func:`limen_core.flood.hold_back`'s, unknown share or runs
+    included: a forecast nobody vouched for is not a credible one.
+    """
+    ens, small = cfg.ensemble, cfg.small_rivers
+    if ens is None and small is None:
+        return fluvial, None, None
+    evidence = FluvialEvidence(
+        ratio=dyn.river_discharge_ratio,
+        years=None,
+        members_over=None,
+        members=None,
+        share=dyn.river_members_share,
+        runs_in_a_row=dyn.river_runs_in_a_row,
+        # A size not read is no size hold_back knows: it gives no size reason.
+        river_size=dyn.river_size if dyn.river_size is not None else "unknown",
+        river_trust="unknown",
+        record={},
+    )
+    reasons = hold_back(
+        evidence,
+        min_share=ens.min_share if ens is not None else 0.0,
+        min_runs=ens.min_runs if ens is not None else 1,
+        blind_sizes=small.blind_sizes if small is not None else (),
+    )
+    acted: list[str] = []
+    segnali: dict[str, bool] = {}
+    if small is not None:
+        blind = [r for r in reasons if r in _SIZE_REASONS]
+        acted.extend(blind)
+        if blind:
+            fluvial = 0.0
+        segnali["fiume_visibile"] = dyn.river_size is not None and not blind
+    if ens is not None:
+        weak = [r for r in reasons if r in _ENSEMBLE_REASONS]
+        acted.extend(weak)
+        if weak:
+            fluvial *= ens.held_back_factor
+        segnali["accordo_ensemble"] = not weak
+    return fluvial, tuple(acted), segnali
 
 
 __all__ = ["FloodScoringEngine"]

@@ -8,6 +8,32 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The seismic factor knows how far to believe its PGA (#27).
+  `SeismicHistoryEvent` (and `seismic.Shaking`) gain `sigma_ln_pga`
+  (ShakeMap `STDPGA`, ln g), `map_status` (`automatic` until reviewed) and
+  `estimated` (no map, a model's PGA: `ingv_shakemap.estimate_pga`), all
+  optional; `seismic.shaking_from(origin_time, magnitude, value)` builds a
+  `Shaking` from an `ingv_shakemap` `PgaValue`. Two calibration options in
+  the landslide `seismic` block, **off by default** (DA TARARE / to
+  calibrate: no backtest on EMS mass-movement polygons of earthquake
+  activations yet), each a `PgaDiscountBlock` (`sigma_z`,
+  `factor_without_sigma`): the PGA counts at `pga · exp(-sigma_z · sigma)`
+  (`sigma_z` 1 is the low end of the 68 % range), or at
+  `factor_without_sigma` of it without a sigma:
+  - `seismic.automatic_maps`: applies to automatic ShakeMaps. Absent: they
+    count as reviewed ones, as before.
+  - `seismic.estimates`: estimated PGAs count, discounted. Absent: they do
+    not count, as before (an event without a map contributed nothing).
+  The same PGA feeds E and the rain-threshold reduction (#441). A reviewed
+  map, or a PGA that does not say where it comes from, counts as it is: no
+  score changes with the default configuration. `seismic.counted_pga`,
+  `pga_source`, `strongest_source`, `scoring.seismic_decay.fonte_pga`.
+- Where the PGA of E comes from is a signal (`SEISMIC_SIGNALS`), present only
+  when E > 0 and the deciding earthquake says it: `mappa_rivista` (True for a
+  reviewed ShakeMap, False for an automatic one) and `pga_da_mappa` (False for
+  an estimate). Each joins the fallback part of `affidabilita()` with its
+  reason. Flags only: with the default configuration an automatic map now
+  lowers the reliability of a score whose number does not change.
 - `limen_core.backtest`, a backtest harness for every engine (#23). A
   `Sample` is one cell at one instant with the engine's inputs and its strata;
   `label_samples` calls it a case when an event hit its cell within the
@@ -52,6 +78,105 @@ All notable changes to this project are documented here. The format follows
 
   Without the reliability, or with the option off, every score is as before.
   Both new keys go into `factors_payload` only when set.
+
+- The landslide trigger reads radar rain against lines fitted on radar rain
+  (#25), with rainfall-thresholds 0.7 (lines per rain). Everything comes
+  through the bundle:
+  - `RainfallSample.rain` (`RainKind`: `"gauges"`, `"radar_sri"`,
+    `"merging"`, `"model"`), default `None` = not said, read as before.
+    `DynamicInputs` refuses an observed rain (`OBSERVED_RAINS`) after the
+    valuation time: a forecast is `"model"`. `RainfallSeries.rains`.
+  - When the series has radar (`radar_sri`) or Merging hours (`RADAR_RAINS`),
+    the Caine trigger reads each rain apart: for one rain the hours of the
+    others are not measured. Radar and Merging hours go against
+    `rainfall_thresholds.choose_threshold(area, rain=...)`, the area being
+    the region of an AOI named `it-<region>` (`it-liguria` → Liguria), or else
+    the macroregion of the calibration; gauges and model rain (the forecast
+    after now) keep the Caine curve of the calibration. Every line is lowered
+    by a recent earthquake as before. The trigger is the rain furthest above
+    its line; `caine_excess` and `evento_pioggia` are that rain's.
+  - No single radar factor where a line fitted on that rain exists (radar
+    alone: always, Italy, macroregions, Liguria, Trentino-Alto Adige). Merging
+    has no fitted line yet: rainfall-thresholds gives the gauge line, marked
+    not calibrated, and the new optional `caine.radar_gauge_factor`
+    (`{merging: f, radar_sri: f}`, default 1, i.e. the gauge line as it is)
+    scales it. The calibration ships no value.
+  - `MeteoBreakdown.per_pioggia`: one `InnescoPioggia` per rain (rain, excess,
+    line α/β as used, `soglia_fonte` `"caine"` or `"rainfall-thresholds"`,
+    area, `soglia_tarata`, `radar_gauge_factor`, rainfall-thresholds'
+    `motivi`, its `evento_pioggia`). In `factors_payload` only when present;
+    `from_factors` restores its tuples. `affidabilita()` names a line not
+    calibrated on that rain.
+  - `landslide.assess(rain=...)`: the rain the source measures, passed to
+    rainfall-thresholds, which refuses a line fitted on another rain unless
+    `radar_gauge_factor` bridges a gauge line.
+  - `scoring.caine.compute_against`, `evento_contro` and `soglia`: the same
+    computations against a line given as it is.
+
+  A series without radar or Merging hours scores exactly as before (no
+  label, `model` or `gauges`). The relative cumulata (`cumulata`), the rain
+  floor and rain-on-snow still read every hour of the series, whatever its
+  rain.
+
+- One flood model, and how far GloFAS can be trusted on a river (#26). Three
+  calibration options, all **off by default** (no backtest yet, #23: every
+  number is DA TARARE / to calibrate):
+  - `flood_forecast.h_source` (landslide YAML, default `formula`): with
+    `flood_engine` the landslide H uplift reads the score of
+    `FloodScoringEngine` on the same bundle instead of its own sigmoids,
+    `bonus = hazard_uplift · max(flood_score, flood_hazard_norm · coastal)`
+    (`scoring.flood_forecast.flood_engine_bonus`); H stays 0 without the
+    ISPRA class. `MultiFactorScoringEngine(..., flood_engine=...)` takes the
+    flood engine, or loads it from the calibration folder on first use.
+  - `fluvial.ensemble` (flood YAML: `min_share`, `min_runs`,
+    `held_back_factor`): when `limen_core.flood.hold_back` says
+    `few_members` or `first_run` (unknown included), the fluvial trigger is
+    multiplied by `held_back_factor`. Signal `accordo_ensemble`.
+  - `fluvial.small_rivers` (flood YAML: `blind_sizes`, e.g. `[small]`): on a
+    river of a blind size, or with no river within reach, the fluvial
+    trigger is 0 and the score is the pluvial/radar path's. Signal
+    `fiume_visibile` (False also when the size is not known; then nothing is
+    routed).
+  The inputs are new optional fields of `DynamicInputs`:
+  `river_members_share`, `river_runs_in_a_row`, `river_size` (from
+  `flood.fluvial_evidence`). `FloodBreakdown` gains `fluvial_unweighted`,
+  `fluvial_hold_back` and `segnali_fiume`, `None` and out of the payload
+  while both blocks are off, so rows, signals and reliability stay as before.
+
+### Changed
+
+- The pluvial flood trigger is documented as what it is: a linear ramp on the
+  rain accumulated over the window (72 h), not an intensity-duration curve
+  (`scoring/flood/trigger.py`, `PluvialBlock`). No code change.
+
+### Fixed
+
+- `flood_forecast_bonus` treated a reading of 0.0 as missing (#26):
+  `if rain_72h_mm` / `if river_discharge_ratio` are now `is not None`. A dry
+  forecast or a dry river now goes through its sigmoid like 0.1 mm did, so
+  **a landslide score with H changes when its rain or discharge reading is
+  exactly 0.0** (only then: `None` still counts 0, every other value is as
+  before). Example with the reference calibration (`hazard_uplift` 0.5,
+  `italy_default` centre 90 mm / steepness 35, discharge centre 2.0 /
+  steepness 0.8, `w_H` 0.03): ISPRA hazard 0.5, rain 0.0 and ratio 0.0 →
+  bonus `0.5 · 0.5 · sigmoid(−2.5)` = 0.0190 (was 0), H 0.500 → 0.519, score
+  +0.00057; rain 0.0 alone → bonus 0.0178, score +0.00053. A class can move
+  only for a score within that of a cutoff.
+
+- `docs/weights.md`: every weight of the calibration files (#24), with its
+  value, its status (*measured*, *by construction*, *off*, *to calibrate*),
+  its source and its date. Only the lithology class weights (limen#471) and
+  four CORINE fuel weights (limen#295) are measured; conifers are the
+  reference fuel by construction; `susc_ispra` is off; every other weight is
+  *to calibrate*. `tests/test_weight_sources.py` fails when a weight of a
+  calibration file has no row, when a row's value differs from the file, or
+  when a row names a weight that is gone. No score changes.
+
+### Fixed
+
+- The comment of `w_H` in the test calibration said "always 0 in V1" next to
+  0.03: H is the ISPRA hydraulic hazard of the cell plus the flood forecast
+  bonus.
 
 ## [0.15.0] - 2026-12-03
 

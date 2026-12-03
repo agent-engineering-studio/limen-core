@@ -3,10 +3,13 @@
 Two independent ways for a cell to end up under water, each reduced to a
 number in [0, 1]:
 
-* **pluvial** — rain falling faster than the ground and the drains can take
-  it. An intensity-duration threshold, the same shape as the Caine landslide
-  threshold and with its own numbers, damped by how dry the soil was and
-  amplified by how sealed the surface is.
+* **pluvial** — more rain than the ground and the drains can take. A linear
+  ramp on the rain **accumulated over the window** (``pluvial.window_hours``,
+  72 h: the forecast total, or the radar-observed rain plus the forecast on
+  the hours left), from ``threshold_mm`` to ``saturation_mm``; not an
+  intensity-duration curve like Caine's, since the duration is fixed by the
+  window and only the total is compared (#26). Damped by how dry the soil
+  was and amplified by how sealed the surface is.
 * **fluvial** — a river arriving from somewhere else entirely. Forecast peak
   discharge against the recent normal.
 
@@ -64,6 +67,9 @@ def pluvial_trigger(
     soglie: tuple[float, float] | None = None,
 ) -> float:
     """Local flooding from rain, in [0, 1]. ``None`` rain ⇒ 0.
+
+    ``rain_mm`` is the total over the window, ramped linearly from the
+    threshold to the saturation of ``soglie`` (or of ``pluvial``).
 
     Soil moisture damps and imperviousness amplifies, in that order: sealed
     ground is sealed whatever the soil under it is doing, so the multiplier
