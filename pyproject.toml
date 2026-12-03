@@ -42,6 +42,7 @@ evidence = [
     "glofas-ewds~=0.5.0",
     "copernicus-ems[geo]~=0.13.0",
     "egms-client[raster,tables]~=0.13.0",
+    "imageserver-export~=0.4.0",
     "httpx>=0.27",
 ]
 

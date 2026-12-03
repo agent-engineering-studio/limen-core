@@ -6,7 +6,7 @@ import asyncio
 import inspect
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -42,6 +42,9 @@ def test_plan_takes_the_first_cells_and_the_area() -> None:
         ("river_discharge", "b"),
         ("river_discharge", "c"),
         ("flood_activations", None),
+        ("land_cover", "a"),
+        ("land_cover", "b"),
+        ("land_cover", "c"),
     ]
     assert asks[0].params == {"hours": 24}
 
@@ -50,6 +53,7 @@ def test_area_readings_need_a_box_and_unknown_hazards_ask_nothing() -> None:
     assert [a.reading for a in plan("flood", CELLS[:1], at=AT)] == [
         "radar_rain",
         "river_discharge",
+        "land_cover",
     ]
     assert plan("volcano", CELLS, at=AT, bbox=BOX) == []
     own = plan("x", CELLS, at=AT, steps=[("fire_danger", 1, {})])
@@ -128,10 +132,36 @@ class _Fake:
         return None
 
 
+class _Explorer(_Fake):
+    """Stands for imageserver-export's Explorer: answers area_summary, keeps the questions."""
+
+    asked: ClassVar[list[tuple[str, list[float], float, Any]]] = []
+
+    async def area_summary(
+        self, service: str, bbox: list[float], res: float = 100, valid_range: Any = None
+    ) -> dict[str, Any]:
+        self.asked.append((service, bbox, res, valid_range))
+        if service == "HRL_WaterWetness_2018":
+            return {
+                "pixels": 2500,
+                "valid_pixels": 0,
+                "valid_fraction": 0.0,
+                "classes": [{"value": v, "pixels": 1, "share": 0.0} for v in range(8)],
+            }
+        return {
+            "pixels": 2500,
+            "valid_pixels": 2400,
+            "valid_fraction": 0.96,
+            "mean": 41.2,
+            "min": 0.0,
+            "max": 100.0,
+        }
+
+
 def _clients(**more: Any) -> Clients:
     return Clients(
         **{"radar": _Fake, "idrogeo": _Fake, "ingv": _Fake, "http": _Fake, "ems": _Fake}
-        | {"egms": _Fake, **more}
+        | {"egms": _Fake, "imageserver": _Explorer, **more}
     )
 
 
@@ -205,10 +235,11 @@ async def test_wildfire_readings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(firms, "fires_in_area", fires)
     async with _clients() as clients:
         found = await gather(plan("wildfire", CELLS[:1], at=AT, bbox=BOX), clients=clients)
-    assert [e.answer for e in found] == [
+    assert [e.answer for e in found][:2] == [
         {"day": "2026-11-20"},
         {"country": "Italy", "year": 2026, "bbox": list(BOX), "top": 3},
     ]
+    assert found[2].answer["layer"] == "HRL_TreeCoverDensity_2018"
 
 
 def test_the_readings_match_the_libraries_signatures() -> None:
@@ -239,6 +270,9 @@ def test_the_readings_match_the_libraries_signatures() -> None:
     has(Store.nearest, "longitude", "latitude")
     has(ems.list_activations, "country", "categories", "since", "until", "limit")
     has(egms.velocity_at, "lon", "lat", "component", "release")
+    from imageserver_export import Explorer
+
+    has(Explorer.area_summary, "service", "bbox", "res", "valid_range")
 
 
 async def test_a_point_reading_without_a_cell_is_left_out() -> None:
@@ -278,6 +312,7 @@ def test_default_factories_build_the_libraries_clients(
         "ems",
         "egms",
         "egms_tables",
+        "imageserver",
     }
     for name, build in made.items():
         if name == "egms":
@@ -656,3 +691,43 @@ def test_the_new_readings_match_the_libraries_signatures() -> None:
     fields = set(MotionBefore.__dataclass_fields__)
     assert {"velocity_before", "velocity_long", "change", "change_z", "reasons"} <= fields
     assert ev.MOTION_MIN_HISTORY_DAYS >= __import__("egms_client.asof").asof.MIN_HISTORY_DAYS
+
+
+async def test_land_cover_reads_a_box_around_the_cell_with_its_edition() -> None:
+    _Explorer.asked.clear()
+    cell = Cell("m", 9.19, 45.46)
+    asks = [
+        Ask("land_cover", AT, {}, cell=cell),
+        Ask("land_cover", AT, {"layer": "HRL_WaterWetness_2018", "radius_m": 250}, cell=cell),
+    ]
+    async with _clients() as clients:
+        sealed, water = await gather(asks, clients=clients)
+    assert sealed.source == "imageserver_export" and "EEA" in sealed.attribution
+    assert sealed.arguments == {
+        "layer": "HRL_ImperviousnessDensity_2018",
+        "lon": 9.19,
+        "lat": 45.46,
+        "radius_m": 500.0,
+        "res": 20.0,
+    }
+    assert sealed.answer == {
+        "layer": "HRL_ImperviousnessDensity_2018",
+        "edition": "2018",
+        "unit": "%",
+        "mean": 41.2,
+        "min": 0.0,
+        "max": 100.0,
+        "valid_fraction": 0.96,
+        "pixels": 2500,
+        "res_m": 20.0,
+    }
+    # A thematic layer: no unit, no valid range, the five largest classes; no
+    # valid pixel is "not measured", never a mean of 0.
+    assert water.answer["unit"] is None and water.answer["mean"] is None
+    assert len(water.answer["classes"]) == 5
+    (_, box, res, valid), (_, small, _, none) = _Explorer.asked
+    assert valid == [0, 100] and none is None and res == 20.0
+    west, south, east, north = box
+    assert west < 9.19 < east and south < 45.46 < north
+    assert abs((north - south) * 111_195 - 1000) < 5  # 2 x 500 m
+    assert (small[3] - small[1]) < (north - south)

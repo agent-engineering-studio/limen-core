@@ -587,6 +587,21 @@ wheels = [
 ]
 
 [[package]]
+name = "imageserver-export"
+version = "0.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "limen-common", extra = ["http"] },
+    { name = "numpy" },
+    { name = "rasterio" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a6/8b/d2ad3292b54c809c814bb5bf73b9eec1ab6ed758627d61873a1fd9b13f09/imageserver_export-0.4.0.tar.gz", hash = "sha256:dffe32564169d6c8ef1cae4b39ce1ec8c71a6ca8d5e7bf7b28ad63d5fd6674ec", size = 45165, upload-time = "2026-12-03T10:32:25.788Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/de/be/5a79cc7c59d5c19708a94a0218a8c793035bcc3c7c3a49c3abcaa0870c39/imageserver_export-0.4.0-py3-none-any.whl", hash = "sha256:1da3aea830bac4eb8c758616630973a44a3aff13306154be6c88337e952ba8b3", size = 43878, upload-time = "2026-12-03T10:32:24.702Z" },
+]
+
+[[package]]
 name = "ingv-shakemap"
 version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -771,6 +786,7 @@ evidence = [
     { name = "firms-client" },
     { name = "glofas-ewds" },
     { name = "httpx" },
+    { name = "imageserver-export" },
     { name = "ingv-shakemap" },
     { name = "ispra-idrogeo" },
 ]
@@ -809,6 +825,7 @@ requires-dist = [
     { name = "fwi-chain", specifier = "~=2.1" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
+    { name = "imageserver-export", marker = "extra == 'evidence'", specifier = "~=0.4.0" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },
     { name = "limen-core", extras = ["idrogeo"], marker = "extra == 'evidence'" },

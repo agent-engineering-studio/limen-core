@@ -40,6 +40,8 @@ that needs what this machine does not have (a key, a filled store) raises
   needs the CLMS key).
 * ``flood_activations``, ``flood_activation_summary`` and
   ``flood_water_over_place`` need nothing: Rapid Mapping is public.
+* ``land_cover`` needs nothing: the EEA serves the Copernicus Land layers
+  openly (imageserver-export). It reads a small box at 20 m, a few kB.
 
 **Readings for one question.** Three readings answer a question an agent asks
 by name rather than a step of a plan: :func:`ground_motion_before` (a dated
@@ -181,6 +183,11 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
             raise SourceNotConfiguredError(str(exc)) from exc
         return EgmsArchive(key=key)
 
+    def imageserver() -> Any:
+        from imageserver_export import Explorer
+
+        return Explorer()
+
     def egms_tables() -> Any:
         from contextlib import nullcontext
 
@@ -197,6 +204,7 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
         "ems": ems,
         "egms": egms,
         "egms_tables": egms_tables,
+        "imageserver": imageserver,
     }
 
 
@@ -591,6 +599,53 @@ async def _ground_motion_before(clients: Clients, ask: Ask) -> tuple[dict[str, A
 MAX_RADIUS_KM = 50.0
 
 
+#: The Copernicus Land layers whose values are percentages: 0-100, then sentinels.
+PERCENT_LAYERS = frozenset({"HRL_ImperviousnessDensity_2018", "HRL_TreeCoverDensity_2018"})
+
+
+async def _land_cover(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    """The share of a Copernicus Land layer in the box of ``radius_m`` around the cell.
+
+    Imperviousness (sealed soil, the pluvial flood amplifier) by default,
+    tree cover for fires. The answer carries the layer's ``edition`` (its
+    reference year, 2018 for these), so nobody reads a 2018 map as today's.
+    ``mean`` is ``None`` when no pixel of the box holds data (the sea, outside
+    Europe): not measured, never 0.
+    """
+    from imageserver_export import edition
+    from limen_common import BBox, Point
+
+    cell = _cell(ask)
+    layer = str(ask.params.get("layer", "HRL_ImperviousnessDensity_2018"))
+    radius = float(ask.params.get("radius_m", 500))
+    res = float(ask.params.get("res", 20))
+    box = BBox.around(Point.of(cell.lon, cell.lat), radius)
+    valid = [0, 100] if layer in PERCENT_LAYERS else None
+    args: dict[str, Any] = {
+        "layer": layer,
+        "lon": cell.lon,
+        "lat": cell.lat,
+        "radius_m": radius,
+        "res": res,
+    }
+    explorer = await clients.get("imageserver")
+    found = await explorer.area_summary(layer, list(box), res=res, valid_range=valid)
+    answer = {
+        "layer": layer,
+        "edition": edition(layer),
+        "unit": "%" if valid is not None else None,
+        "mean": found.get("mean"),
+        "min": found.get("min"),
+        "max": found.get("max"),
+        "valid_fraction": found["valid_fraction"],
+        "pixels": found["pixels"],
+        "res_m": res,
+    }
+    if valid is None:
+        answer["classes"] = found.get("classes", [])[:5]
+    return args, answer
+
+
 def circle(lon: float, lat: float, radius_km: float, *, sides: int = 64) -> dict[str, Any]:
     """A GeoJSON Polygon (lon/lat) of ``sides`` vertices about ``radius_km`` around a point.
 
@@ -652,6 +707,7 @@ async def _flood_water_over_place(clients: Clients, ask: Ask) -> tuple[dict[str,
 _DPC = "Dipartimento della Protezione Civile, CC BY-SA 4.0"
 _EMS = "Contains modified Copernicus Emergency Management Service information, © European Union"
 _EGMS = "EGMS, © European Union, Copernicus Land Monitoring Service"
+_CLMS = "© European Union, Copernicus Land Monitoring Service, European Environment Agency (EEA)"
 
 #: Every reading this module knows, by name.
 READINGS: dict[str, Reading] = {
@@ -674,6 +730,7 @@ READINGS: dict[str, Reading] = {
     "flood_water_over_place": Reading("copernicus_ems", _EMS, False, _flood_water_over_place),
     "ground_motion": Reading("egms_client", _EGMS, True, _ground_motion),
     "ground_motion_before": Reading("egms_client", _EGMS, True, _ground_motion_before),
+    "land_cover": Reading("imageserver_export", _CLMS, True, _land_cover),
 }
 
 #: What each hazard asks: ``(reading, cells, params)``; ``cells`` 0 is the whole area.
@@ -693,10 +750,14 @@ DEFAULT_PLAN: dict[str, list[tuple[str, int, dict[str, Any]]]] = {
         ("river_discharge", 3, {"within_km": 10}),
         # The country's flood activations of the last month (the list has no geometry).
         ("flood_activations", 0, {"country": "Italy", "days": 30, "limit": 5}),
+        # Sealed soil around the cell: what makes the same rain run off (2018).
+        ("land_cover", 3, {"layer": "HRL_ImperviousnessDensity_2018", "radius_m": 500}),
     ],
     "wildfire": [
         ("fire_danger", 3, {}),
         ("fires_in_area", 0, {"country": "Italy", "top_events": 3}),
+        # Tree cover around the cell: the fuel (2018).
+        ("land_cover", 3, {"layer": "HRL_TreeCoverDensity_2018", "radius_m": 500}),
     ],
 }
 
