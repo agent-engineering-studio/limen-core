@@ -19,6 +19,16 @@ All notable changes to this project are documented here. The format follows
   `ground_motion_before` say the new name. The readings `ground_motion` and
   `ground_motion_before` are unchanged.
 
+## [0.11.2] - 2026-12-03
+
+### Changed
+
+- `fwi-chain~=2.1` (was `~=2.0`): 2.1.0 adds DC overwintering, counts the days
+  skipped inside a chain and is built on limen-common (its one dependency,
+  with none of its own). `quantiles`, `percentile` and `node_ceiling`, which
+  limen-core uses, give the same numbers; a `NaN` is now left out of
+  `quantiles` instead of being sorted in.
+
 ## [0.12.0] - 2026-12-03
 
 ### Changed

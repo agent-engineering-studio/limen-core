@@ -24,7 +24,7 @@ dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "rainfall-thresholds~=0.7.0",
-    "fwi-chain~=2.0",
+    "fwi-chain~=2.1",
 ]
 
 [project.optional-dependencies]
