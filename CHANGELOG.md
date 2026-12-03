@@ -27,6 +27,21 @@ All notable changes to this project are documented here. The format follows
   masks), `perimeter_events` and `detection_events` (EFFIS and FIRMS). No
   score changes.
 
+- `docs/weights.md`: every weight of the calibration files (#24), with its
+  value, its status (*measured*, *by construction*, *off*, *to calibrate*),
+  its source and its date. Only the lithology class weights (limen#471) and
+  four CORINE fuel weights (limen#295) are measured; conifers are the
+  reference fuel by construction; `susc_ispra` is off; every other weight is
+  *to calibrate*. `tests/test_weight_sources.py` fails when a weight of a
+  calibration file has no row, when a row's value differs from the file, or
+  when a row names a weight that is gone. No score changes.
+
+### Fixed
+
+- The comment of `w_H` in the test calibration said "always 0 in V1" next to
+  0.03: H is the ISPRA hydraulic hazard of the cell plus the flood forecast
+  bonus.
+
 ## [0.15.0] - 2026-12-03
 
 ### Added
