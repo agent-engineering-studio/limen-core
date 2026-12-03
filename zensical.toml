@@ -18,6 +18,7 @@ nav = [
     { "Two measures side by side" = "api/agreement.md" },
     { "Cases and controls" = "api/cases.md" },
     { "How good a warning was" = "api/verification.md" },
+    { "A backtest for every engine" = "api/backtest.md" },
     { "What the sources say about a cell" = "api/evidence.md" },
     { "How far to trust IFFI" = "api/iffi.md" },
     { "The numbers of a text" = "api/grounding.md" },

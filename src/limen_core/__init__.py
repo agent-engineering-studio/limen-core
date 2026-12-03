@@ -13,6 +13,8 @@ network.
 * :mod:`limen_core.agreement`: two measures of the same thing, side by side;
 * :mod:`limen_core.verification`: how good a warning was (separation,
   contingency, calibration, lead time, the outcome of a warned event);
+* :mod:`limen_core.backtest`: an engine over a period against the events
+  that followed, split by time, by lead time and by stratum;
 * :mod:`limen_core.iffi`: how far to trust the IFFI inventory in an area
   (extra ``idrogeo``);
 * :mod:`limen_core.idrogeo_grounding` and :mod:`limen_core.rain_grounding`:

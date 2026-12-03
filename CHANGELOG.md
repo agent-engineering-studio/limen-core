@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `limen_core.backtest`, a backtest harness for every engine (#23). A
+  `Sample` is one cell at one instant with the engine's inputs and its strata;
+  `label_samples` calls it a case when an event hit its cell within the
+  horizon (with the lead time), a control when none did, and leaves it out
+  when the events come with an observation mask and nobody looked there.
+  `time_split` keeps the train before the split and the test after it, never
+  at random, and embargoes the train samples whose horizon reaches the test.
+  `backtest` chooses the cutoff that warns a fixed share of the train
+  (`verification.cutoff_at_most`), and reports the test overall, by lead band
+  and by stratum: AUC, hit rate, false alarm ratio, TSS, CSI, alerts per hit,
+  discrimination, mean lead, and Brier and reliability bins when the scores
+  are probabilities. `check` reads a report against the `BacktestTargets` of
+  a calibration file. Strata helpers: `iffi_stratum`, `radar_stratum`,
+  `basin_stratum`. Event adapters over records already read (no I/O):
+  `landslide_events` (ispra-idrogeo dated landslides set off by rain),
+  `ems_events` and `ems_observed` (copernicus-ems observed events and their
+  masks), `perimeter_events` and `detection_events` (EFFIS and FIRMS). No
+  score changes.
+
 ## [0.15.0] - 2026-12-03
 
 ### Added
