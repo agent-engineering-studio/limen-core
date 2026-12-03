@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-03
+
 ### Added
 
 - `land_cover`, a reading of `limen_core.evidence` through
@@ -20,6 +22,14 @@ All notable changes to this project are documented here. The format follows
   `flood` (the soil that makes the same rain run off), tree cover for
   `wildfire` (the fuel). It does not enter any score: that is #28, after a
   validation on held-out areas.
+
+### Changed
+
+- `glofas-ewds~=0.6.0` (was `~=0.5.0`): 0.6.0 moves onto limen-common (a
+  shared retry policy, `GLOFAS_EWDS_DATA_DIR`, `Trust.common()`) and adds
+  `glofas_ewds.skill`, the forecast skill by lead time from the reforecasts;
+  `Store`, `local.data_folder` and `Facts`, what limen-core reads, behave as
+  before.
 
 ## [0.12.1] - 2026-12-03
 

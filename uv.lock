@@ -521,14 +521,15 @@ wheels = [
 
 [[package]]
 name = "glofas-ewds"
-version = "0.5.0"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "limen-common", extra = ["http"] },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/18/a9/676095ace1b6517cb407703a61c6d1ceb6f1a4abca27a3d7b3f197bdeb98/glofas_ewds-0.5.0.tar.gz", hash = "sha256:b6e80330f3e8ee056f594bdae40ba03f5557fc543e1f0c8a4e67a942d17b1d8d", size = 68329, upload-time = "2026-11-29T09:12:18.253Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c0/29/0e36a8f727a85e767d208338b58359ba4d038bfe59569f4d31f899521165/glofas_ewds-0.6.0.tar.gz", hash = "sha256:e071ef3aa55e7e4d6478d92b01dbfaf32ac8e5a2096bcb01f2304f23f856f5b9", size = 74208, upload-time = "2026-12-03T10:18:33.82Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e2/c6/e0b3b44e826b449173943c0046419354e18a013bf39f83d11493fe74ef00/glofas_ewds-0.5.0-py3-none-any.whl", hash = "sha256:92bea1217046ae4b1d5a92ddaf8aa977ffd4b25837417f8a86bc08285db4698f", size = 67364, upload-time = "2026-11-29T09:12:16.66Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/93/fbdc1f40e8435b3def29d1f86cf100441f2d3eb560846d4bc86005535e86/glofas_ewds-0.6.0-py3-none-any.whl", hash = "sha256:cae8deecc9e40df0c570c2f0a87dbded0ddb1e053dd1fc870a2e0601f9205868", size = 73812, upload-time = "2026-12-03T10:18:32.528Z" },
 ]
 
 [[package]]
@@ -768,7 +769,7 @@ http = [
 
 [[package]]
 name = "limen-core"
-version = "0.12.1"
+version = "0.13.0"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -823,7 +824,7 @@ requires-dist = [
     { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "fwi-chain", specifier = "~=2.1" },
-    { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
+    { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
     { name = "imageserver-export", marker = "extra == 'evidence'", specifier = "~=0.4.0" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
