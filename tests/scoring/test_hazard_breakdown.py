@@ -103,6 +103,7 @@ def test_landslide_breakdown_keeps_the_keys_consumers_read() -> None:
         "pai",
         "litho_weight",
         "ignoti",
+        "strati_ignoti",
         "iffi_strato",
         "iffi_correzione",
     }

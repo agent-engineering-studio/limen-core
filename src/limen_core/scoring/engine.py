@@ -32,6 +32,7 @@ from limen_core.backtest import iffi_stratum
 from limen_core.models.hazard import HazardType
 from limen_core.models.risk import (
     RADAR_RAINS,
+    STATIC_LAYERS,
     CellFeatureBundle,
     ComponentBreakdown,
     EventoPioggia,
@@ -251,6 +252,10 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             )
             if valore is None
         )
+        # #28: the layers a susceptibility model would read; reported, not scored.
+        strati_ignoti = tuple(
+            nome for nome, campo in STATIC_LAYERS.items() if getattr(sf, campo) is None
+        )
         return _StaticAggregate(
             s=_clamp01(s),
             breakdown=StaticBreakdown(
@@ -260,6 +265,7 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                 pai=pai,
                 litho_weight=litho,
                 ignoti=ignoti,
+                strati_ignoti=strati_ignoti,
                 iffi_strato=iffi_strato,
                 iffi_correzione=iffi_correzione,
             ),
