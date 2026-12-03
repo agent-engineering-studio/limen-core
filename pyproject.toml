@@ -1,6 +1,6 @@
 [project]
 name = "limen-core"
-version = "0.13.0"
+version = "0.13.1"
 description = "The joins of Limen: what rain, landslides, fires, floods and earthquakes mean together, as pure functions over the open-data libraries"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -38,7 +38,7 @@ evidence = [
     "limen-core[idrogeo]",
     "ingv-shakemap~=0.6.0",
     "effis-client~=0.5.0",
-    "firms-client~=0.12.0",
+    "firms-client~=0.13.0",
     "glofas-ewds~=0.6.0",
     "copernicus-ems[geo]~=0.13.0",
     "egms-client[raster,tables]~=0.13.0",
