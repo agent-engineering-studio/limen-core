@@ -63,6 +63,11 @@ def _threshold(caine: CaineBlock, macroregion: str, alpha_factor: float = 1.0) -
     return PowerLawThreshold(alpha=region.alpha * alpha_factor, beta=region.beta)
 
 
+def soglia(caine: CaineBlock, macroregion: str, alpha_factor: float = 1.0) -> PowerLawThreshold:
+    """The Caine curve of ``macroregion`` (``italy_default`` if unknown), α by ``alpha_factor``."""
+    return _threshold(caine, macroregion, alpha_factor)
+
+
 def threshold_intensity_mm_h(
     duration_hours: float,
     *,
@@ -156,6 +161,32 @@ def compute_caine(
     return excess, event
 
 
+def compute_against(
+    samples: Iterable[RainfallSample],
+    threshold: PowerLawThreshold,
+    *,
+    caine: CaineBlock,
+) -> tuple[float, RainfallEvent | None]:
+    """:func:`compute_caine` against a line given as it is (#25), not one of ``caine``.
+
+    The events are reconstructed and chosen as ``caine.event_reconstruction``
+    says; the excess is in decades above ``threshold``, zero on or below it.
+    """
+    rec = caine.event_reconstruction
+    events = reconstruct_events(
+        samples, no_rain_break_hours=rec.no_rain_break_hours, min_event_mm=rec.min_event_mm
+    )
+    event = (
+        strongest_event(events, threshold)
+        if rec.scelta_evento == "piu_forte"
+        else latest_event(events)
+    )
+    if event is None:
+        return 0.0, None
+    excess = threshold.exceedance(event.intensity_mm_h, event.duration_hours)
+    return (excess if excess > 0.0 else 0.0), event
+
+
 def bordi_non_misurati(
     samples: Iterable[RainfallSample], event: RainfallEvent, *, no_rain_break_hours: int
 ) -> bool:
@@ -189,13 +220,27 @@ def evento_pioggia(
     Con le ore non misurate dell'evento e, se ``bordi_non_misurati``, la
     pausa secca intorno non tutta misurata (#19): la cumulata è un minimo.
     """
+    return evento_contro(
+        event,
+        _threshold(caine, macroregion, alpha_factor),
+        bordi_non_misurati=bordi_non_misurati,
+    )
+
+
+def evento_contro(
+    event: RainfallEvent | None,
+    threshold: PowerLawThreshold,
+    *,
+    bordi_non_misurati: bool = False,
+) -> EventoPioggia | None:
+    """:func:`evento_pioggia` against a line given as it is (#25)."""
     if event is None or event.duration_hours <= 0:
         return None
     return EventoPioggia(
         durata_h=float(event.duration_hours),
         cumulata_mm=event.total_mm,
         intensita_mm_h=event.intensity_mm_h,
-        soglia_mm_h=_threshold(caine, macroregion, alpha_factor).intensity(event.duration_hours),
+        soglia_mm_h=threshold.intensity(event.duration_hours),
         ore_non_misurate=event.unmeasured_hours,
         bordi_non_misurati=bordi_non_misurati,
     )
@@ -205,10 +250,13 @@ __all__ = [
     "RainfallEvent",
     "bordi_non_misurati",
     "caine_excess",
+    "compute_against",
     "compute_caine",
     "curva_regionale",
+    "evento_contro",
     "evento_pioggia",
     "latest_event",
     "reconstruct_events",
+    "soglia",
     "threshold_intensity_mm_h",
 ]

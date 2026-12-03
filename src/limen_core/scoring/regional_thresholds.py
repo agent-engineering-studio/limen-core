@@ -181,6 +181,19 @@ class CaineMacroregion(_StrictModel):
 class CaineBlock(_StrictModel):
     event_reconstruction: CaineEventReconstruction
     macroregions: dict[str, CaineMacroregion]
+    # #25: radar and Merging hours are read against the line rainfall-thresholds
+    # fitted on that rain. Where it has none (Merging, today) it gives the
+    # gauge line, scaled here by rain; absent = 1, the gauge line as it is.
+    # Where a line fitted on that rain exists, no factor applies.
+    radar_gauge_factor: dict[Literal["radar_sri", "merging"], float] = Field(default_factory=dict)
+
+    @field_validator("radar_gauge_factor")
+    @classmethod
+    def _factor_positive(cls, v: dict[str, float]) -> dict[str, float]:
+        for rain, factor in v.items():
+            if not factor > 0.0:
+                raise ValueError(f"caine.radar_gauge_factor.{rain} must be > 0, got {factor}")
+        return v
 
     @field_validator("macroregions")
     @classmethod
