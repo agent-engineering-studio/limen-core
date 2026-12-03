@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-03
+
+### Changed
+
+- `copernicus-ems[geo]~=0.14.0` (was `~=0.13.0`): 0.14.0 is built on
+  limen-common (a 500 is now retried, `Retry-After` honoured), reads
+  observed events for every hazard with the same masks (`hazard="fire"` for
+  burnt areas, beside `flood`, `landslide`, `all`) and says what the
+  catalogue leaves out. `flood_activation_summary` takes `hazard="fire"`;
+  every answer of the EMS readings carries `coverage_start`, and
+  `flood_water_over_place` a `status` (`affected`, `observed_not_affected`,
+  `not_observed`). Nothing limen-core reads changed.
+
 ## [0.13.1] - 2026-12-03
 
 ### Changed

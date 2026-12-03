@@ -234,14 +234,15 @@ wheels = [
 
 [[package]]
 name = "copernicus-ems"
-version = "0.13.0"
+version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
+    { name = "limen-common", extra = ["http"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/84/e6/f45d222ca6b1d5768cab0e157963e917646983b97fc85d75b4b9f526a9bb/copernicus_ems-0.13.0.tar.gz", hash = "sha256:8a0eb89897b80e101a29b5d3b55add24e1fbf74dace8d11aaa4a50f52fa7489b", size = 117509, upload-time = "2026-11-29T09:13:06.672Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fb/65/a8e98a9f509e2d95b189788452a3f0310ae477d261f5d231856c7f2b6787/copernicus_ems-0.14.0.tar.gz", hash = "sha256:8d7c49e0b326523e8be7277665c1979bf7d7e64d5cb6e00d9f13aff380a66d62", size = 122364, upload-time = "2026-12-03T12:39:14.786Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/94/75/251eacf7084bd7b4ef7834ac435b5e6dcc412bd0fd36a13f4bdc964342a5/copernicus_ems-0.13.0-py3-none-any.whl", hash = "sha256:e95687b2b9636fc0cc351930c5e9ab7e29a98141e16ae47146aacf28a88c504f", size = 120625, upload-time = "2026-11-29T09:13:05.252Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/15/7653719a152880e9f3cc984b858ed1efaa065e390c3756f5a57b8247ee25/copernicus_ems-0.14.0-py3-none-any.whl", hash = "sha256:89e40714f31fdd1c688d1294e4ae92f11e7d02bb3cecf4301f73f28314505db9", size = 125304, upload-time = "2026-12-03T12:39:13.544Z" },
 ]
 
 [package.optional-dependencies]
@@ -770,7 +771,7 @@ http = [
 
 [[package]]
 name = "limen-core"
-version = "0.13.1"
+version = "0.13.2"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -819,7 +820,7 @@ measure = [
 
 [package.metadata]
 requires-dist = [
-    { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
+    { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.14.0" },
     { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.8.0" },
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },

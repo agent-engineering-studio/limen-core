@@ -920,16 +920,19 @@ async def ground_motion_before(
 async def flood_activation_summary(
     code: str,
     *,
-    hazard: Literal["flood", "landslide", "all"] = "flood",
+    hazard: Literal["flood", "landslide", "fire", "all"] = "flood",
     clients: Clients | None = None,
 ) -> Evidence:
     """What one Copernicus EMS activation observed, per product and per AOI.
+
+    ``hazard``: ``flood``, ``landslide``, ``fire`` (burnt areas) or ``all``.
 
     The answer is copernicus-ems's ``ActivationSummary``: ``code``, ``name``,
     ``category``, ``event_time``, ``hazard``, ``products`` (one row each:
     ``product``, ``product_type``, ``aoi_number``, ``aoi_name``,
     ``observed_time``, ``event_km2``, ``observed_km2``, ...), ``aois`` (the
-    largest and latest delineation of each) and ``attribution``. Products of
+    largest and latest delineation of each), ``attribution`` and
+    ``coverage_start`` (before it the catalogue has no activation). Products of
     one AOI are successive views of one place: never add them up.
     """
     ask = Ask("flood_activation_summary", datetime.now(UTC), {"code": code, "hazard": hazard})
@@ -944,8 +947,10 @@ async def flood_water_over_place(
     The answer is copernicus-ems's ``PlaceWaterRow``: ``covered``,
     ``place_km2``, ``observed_km2``, ``observed_share``, ``water_km2``,
     ``water_share_of_observed``, ``observed_from`` / ``observed_to``, the
-    ``products`` used, ``note`` and ``attribution``. ``covered`` false: no
-    product looked at the place, nothing is known of it; it is not "no water".
+    ``products`` used, ``status`` (``affected``, ``observed_not_affected``,
+    ``not_observed``), ``note``, ``attribution`` and ``coverage_start``.
+    ``covered`` false: no product looked at the place, nothing is known of it;
+    it is not "no water".
     The part of the place not observed is unknown, not dry.
     """
     ask = Ask("flood_water_over_place", datetime.now(UTC), {"code": code, "place": dict(place)})

@@ -655,7 +655,7 @@ async def test_flood_activation_summary(monkeypatch: pytest.MonkeyPatch) -> None
     async with _clients() as clients:
         found = await ev.flood_activation_summary("EMSR800", hazard="all", clients=clients)
         with pytest.raises(ValueError, match="hazard"):
-            await ev.flood_activation_summary("EMSR800", hazard="fire", clients=clients)  # type: ignore[arg-type]
+            await ev.flood_activation_summary("EMSR800", hazard="drought", clients=clients)  # type: ignore[arg-type]
     assert found.answer == {
         "code": "EMSR800",
         "hazard": "all",
