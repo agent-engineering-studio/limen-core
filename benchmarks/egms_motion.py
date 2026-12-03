@@ -32,7 +32,7 @@ tile) in ``--data``; ``--fetch`` downloads the missing tiles with
 ``EGMS_SERVICE_KEY_FILE``). Without them the script stops and says so.
 
     uv run --group measure python benchmarks/egms_motion.py \\
-        --box 10.9 44.2 11.1 44.35 --area bologna --data $DATA_ROOT/egms-client \\
+        --box 10.9 44.2 11.1 44.35 --area emilia-romagna --data $DATA_ROOT/egms-client \\
         --out egms-motion.json
 """
 
@@ -116,7 +116,10 @@ def _tiles(box: Sequence[float]) -> list[tuple[int, int]]:
 def _files(data: Path, tile: tuple[int, int], suffix: str) -> list[Path]:
     from egms_client.archive import tile_id
 
-    return sorted(data.glob(f"EGMS_L3_{tile_id(tile)}_100km_U_*{suffix}"))
+    found = sorted(data.glob(f"EGMS_L3_{tile_id(tile)}_100km_U_*{suffix}"))
+    # `*.attributes.csv` has no dates (egms init --keep attributes): it is not
+    # the time series, and taking it for one skipped the download.
+    return [f for f in found if not f.name.endswith(".attributes.csv")]
 
 
 async def _fetch(data: Path, box: Sequence[float]) -> None:
@@ -134,7 +137,11 @@ async def _fetch(data: Path, box: Sequence[float]) -> None:
 
 
 async def _iffi(area: str) -> list[dict[str, Any]]:
-    """The IFFI polygons (landslides and DGPV) of an open-data area, as GeoJSON features."""
+    """The IFFI polygons (landslides and DGPV) of an open-data area, as GeoJSON features.
+
+    Their coordinates are longitude/latitude: the open data are in the CRS the
+    file names (UTM 32N, EPSG:32632, for the IdroGEO files), reprojected here.
+    """
     from ispra_idrogeo import IdroGEO
     from ispra_idrogeo.sources import opendata
 
@@ -154,9 +161,39 @@ def _features(path: Path) -> list[dict[str, Any]]:
             with zipfile.ZipFile(f) as z:
                 for name in z.namelist():
                     if name.endswith((".json", ".geojson")):
-                        out += json.loads(z.read(name)).get("features") or []
+                        out += _to_lonlat(json.loads(z.read(name)))
         elif f.suffix in (".json", ".geojson"):
-            out += json.loads(f.read_text(encoding="utf-8")).get("features") or []
+            out += _to_lonlat(json.loads(f.read_text(encoding="utf-8")))
+    return out
+
+
+def _crs(collection: dict[str, Any]) -> str:
+    """The CRS a GeoJSON names (``urn:ogc:def:crs:EPSG::32632``), else WGS84."""
+    name = str(((collection.get("crs") or {}).get("properties") or {}).get("name") or "")
+    if "EPSG" in name.upper():
+        return "EPSG:" + name.rsplit(":", 1)[-1]
+    return "EPSG:4326"
+
+
+def _to_lonlat(collection: dict[str, Any]) -> list[dict[str, Any]]:
+    """The features of ``collection`` with their polygons in longitude/latitude."""
+    features: list[dict[str, Any]] = collection.get("features") or []
+    crs = _crs(collection)
+    if crs in ("EPSG:4326", "EPSG:4258"):
+        return features
+    from pyproj import Transformer
+
+    to_lonlat = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+
+    def ring(points: list[list[float]]) -> list[list[float]]:
+        xs, ys = to_lonlat.transform([p[0] for p in points], [p[1] for p in points])
+        return [[x, y] for x, y in zip(xs, ys, strict=True)]
+
+    out = []
+    for f in features:
+        geometry = f.get("geometry") or {}
+        polygons = [[ring(r) for r in polygon] for polygon in _polygons(geometry)]
+        out.append({**f, "geometry": {"type": "MultiPolygon", "coordinates": polygons}})
     return out
 
 
