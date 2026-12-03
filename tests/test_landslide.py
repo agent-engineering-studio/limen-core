@@ -7,6 +7,7 @@ from rainfall_thresholds import (
     EventAssessment,
     PowerLawThreshold,
     RainSource,
+    choose_threshold,
     event_against_threshold,
 )
 
@@ -127,3 +128,28 @@ def test_no_event_and_a_bad_choice() -> None:
             min_event_mm=1.0,
             choice="any",
         )
+
+
+def test_radar_rain_reads_against_the_radar_line() -> None:
+    # #25: say which rain the source measures, and pass the line of that rain.
+    radar_line = choose_threshold("Calabria", rain="radar_sri").threshold
+    gauge_line = choose_threshold("Calabria", rain="gauges").threshold
+
+    def at(line: PowerLawThreshold, factor: float = 1.0) -> EventAssessment | None:
+        return assess(
+            storm(),
+            POINT,
+            NIGHT,
+            line,
+            hours=8,
+            no_rain_break_hours=6,
+            min_event_mm=1.0,
+            rain="radar_sri",
+            radar_gauge_factor=factor,
+        )
+
+    found = at(radar_line)
+    assert found is not None and found.threshold == radar_line
+    with pytest.raises(ValueError):
+        at(gauge_line)  # a gauge line on radar rain, with nothing to bridge it
+    assert at(gauge_line, factor=0.68) is not None

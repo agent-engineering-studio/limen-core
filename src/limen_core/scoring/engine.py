@@ -21,18 +21,24 @@ keep the V1 baseline ``H = 0``.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 
-from rainfall_thresholds import RainfallEvent
+from rainfall_thresholds import ISTAT_REGIONS, PowerLawThreshold, RainfallEvent, choose_threshold
 
 from limen_core._numeric import clamp01 as _clamp01
 from limen_core.models.hazard import HazardType
 from limen_core.models.risk import (
+    RADAR_RAINS,
     CellFeatureBundle,
     ComponentBreakdown,
+    EventoPioggia,
+    InnescoPioggia,
     KinematicBreakdown,
     MeteoBreakdown,
+    RainfallSample,
+    RainKind,
     RiskScore,
     StaticBreakdown,
 )
@@ -41,9 +47,11 @@ from limen_core.scoring.base import ScoringEngine, classify_score
 from limen_core.scoring.caine import (
     bordi_non_misurati,
     caine_excess,
+    compute_against,
     compute_caine,
     curva_regionale,
-    evento_pioggia,
+    evento_contro,
+    soglia,
 )
 from limen_core.scoring.flood.engine import FloodScoringEngine
 from limen_core.scoring.flood_forecast import flood_engine_bonus, flood_forecast_bonus
@@ -71,6 +79,24 @@ from limen_core.scoring.seismic_decay import (
 # that point. Lives here (and not in the YAML) because it is internal
 # normalisation, not a tunable knob; the §2.4 paper allows ≥ 1 here.
 _CAINE_LOG_EXCESS_CAP = 1.0
+
+#: The order in which the trigger reads the rains of a series (#25): on a tie
+#: the first wins, so a measured rain is named before a modelled one.
+_ORDINE_PIOGGE: tuple[RainKind, ...] = ("radar_sri", "merging", "gauges", "model")
+
+#: rainfall-thresholds' area of each macroregion of the calibration.
+_AREA_DI_MACROREGIONE: dict[str, str] = {
+    "northern_italy": "northern",
+    "central_italy": "central",
+    "southern_italy": "southern",
+}
+
+#: The region of an AOI named ``it-<region>`` (``it-valle-d-aosta``), as
+#: e-ITALICA spells it: rainfall-thresholds fits radar lines per region.
+_REGIONE_DI_AOI: dict[str, str] = {
+    "it-" + re.sub(r"[^a-z]+", "-", nome.lower()).strip("-"): nome
+    for nome in ISTAT_REGIONS.values()
+}
 
 
 def _norm_slope(slope_deg: float | None, saturation_deg: float) -> float:
@@ -228,6 +254,81 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             return bundle.macroregion
         return self._t.macroregion_for(bundle.aoi_id)
 
+    def _per_pioggia(
+        self, bundle: CellFeatureBundle, *, riduzione: float
+    ) -> tuple[InnescoPioggia, ...]:
+        """Each rain of the series against the line of that rain (#25).
+
+        For one rain the hours of the others are not measured (``None``): the
+        radar did not read the hours the model filled, and a forecast is not
+        a radar reading. Gauges and model rain keep the Caine curve of the
+        calibration; radar and Merging rain the line rainfall-thresholds
+        chose for the region of the AOI (``it-liguria`` → Liguria) or, without
+        one, for the macroregion. A line fitted on another rain (Merging has
+        none of its own) is scaled by ``caine.radar_gauge_factor``. Every line
+        is lowered by a recent earthquake, as the Caine curve is.
+        """
+        caine = self._t.caine
+        macroregione = self._macroregion(bundle)
+        campioni = bundle.dynamic.rainfall.samples
+        piogge = bundle.dynamic.rainfall.rains
+        letture: list[InnescoPioggia] = []
+        for pioggia in (p for p in _ORDINE_PIOGGE if p in piogge):
+            fattore = 1.0
+            if pioggia == "radar_sri" or pioggia == "merging":
+                scelta = choose_threshold(
+                    _REGIONE_DI_AOI.get(bundle.aoi_id)
+                    or _AREA_DI_MACROREGIONE.get(macroregione, "italy"),
+                    rain=pioggia,
+                )
+                linea: PowerLawThreshold = scelta.threshold
+                if scelta.fitted.rain != pioggia:
+                    fattore = caine.radar_gauge_factor.get(pioggia, 1.0)
+                    if fattore != 1.0:
+                        linea = linea.scaled(fattore)
+                if riduzione > 0.0:
+                    linea = linea.scaled(1.0 - riduzione)
+                fonte = InnescoPioggia(
+                    pioggia=pioggia,
+                    caine_excess=0.0,
+                    soglia_alpha=linea.alpha,
+                    soglia_beta=linea.beta,
+                    soglia_fonte="rainfall-thresholds",
+                    area=scelta.area,
+                    soglia_tarata=scelta.calibrated,
+                    radar_gauge_factor=fattore,
+                    motivi=scelta.reasons,
+                )
+            else:
+                linea = soglia(caine, macroregione, 1.0 - riduzione)
+                fonte = InnescoPioggia(
+                    pioggia=pioggia,
+                    caine_excess=0.0,
+                    soglia_alpha=linea.alpha,
+                    soglia_beta=linea.beta,
+                    soglia_fonte="caine",
+                    area=macroregione,
+                )
+            sola = [
+                c
+                if (c.rain or "model") == pioggia
+                else RainfallSample(timestamp=c.timestamp, precipitation_mm=None, rain=c.rain)
+                for c in campioni
+            ]
+            eccesso, evento = compute_against(sola, linea, caine=caine)
+            bordi = evento is not None and bordi_non_misurati(
+                sola, evento, no_rain_break_hours=caine.event_reconstruction.no_rain_break_hours
+            )
+            letture.append(
+                fonte.model_copy(
+                    update={
+                        "caine_excess": eccesso,
+                        "evento_pioggia": evento_contro(evento, linea, bordi_non_misurati=bordi),
+                    }
+                )
+            )
+        return tuple(letture)
+
     def _ripieghi(self, bundle: CellFeatureBundle) -> dict[str, bool]:
         """Which fallbacks this cell did *not* need (#21), as signals: ``True`` = the real thing.
 
@@ -256,12 +357,34 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             as_of=bundle.dynamic.valuation_time,
             seismic=self._t.seismic,
         )
-        caine_excess_val, evento = compute_caine(
-            bundle.dynamic.rainfall,
-            caine=self._t.caine,
-            macroregion=self._macroregion(bundle),
-            alpha_factor=1.0 - riduzione,
-        )
+        per_pioggia: tuple[InnescoPioggia, ...] | None = None
+        evento_bd: EventoPioggia | None
+        if any(p in RADAR_RAINS for p in bundle.dynamic.rainfall.rains):
+            # #25: radar or Merging hours, each rain against its own line; the
+            # trigger is the rain furthest above its line.
+            per_pioggia = self._per_pioggia(bundle, riduzione=riduzione)
+            piu_sopra = max(
+                per_pioggia, key=lambda p: (p.caine_excess, p.evento_pioggia is not None)
+            )
+            caine_excess_val = piu_sopra.caine_excess
+            evento_bd = piu_sopra.evento_pioggia
+        else:
+            caine_excess_val, evento = compute_caine(
+                bundle.dynamic.rainfall,
+                caine=self._t.caine,
+                macroregion=self._macroregion(bundle),
+                alpha_factor=1.0 - riduzione,
+            )
+            evento_bd = evento_contro(
+                evento,
+                soglia(self._t.caine, self._macroregion(bundle), 1.0 - riduzione),
+                bordi_non_misurati=evento is not None
+                and bordi_non_misurati(
+                    bundle.dynamic.rainfall.samples,
+                    evento,
+                    no_rain_break_hours=self._t.caine.event_reconstruction.no_rain_break_hours,
+                ),
+            )
         caine_norm = _norm_caine(caine_excess_val)
         innesco = caine_norm
         cumulata_norm: float | None = None
@@ -386,20 +509,10 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                 snow_factor=snow_f,
                 cumulata_norm=cumulata_norm,
                 riduzione_sismica=riduzione,
-                evento_pioggia=evento_pioggia(
-                    evento,
-                    caine=self._t.caine,
-                    macroregion=self._macroregion(bundle),
-                    alpha_factor=1.0 - riduzione,
-                    bordi_non_misurati=evento is not None
-                    and bordi_non_misurati(
-                        bundle.dynamic.rainfall.samples,
-                        evento,
-                        no_rain_break_hours=self._t.caine.event_reconstruction.no_rain_break_hours,
-                    ),
-                ),
+                evento_pioggia=evento_bd,
                 measured_overrides=tuple(overrides),
                 segnali=segnali,
+                per_pioggia=per_pioggia,
             ),
         )
 

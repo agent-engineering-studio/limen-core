@@ -110,6 +110,23 @@ class StaticFactors(_Frozen):
     velocita_verticale_p10_mmy: float | None = None
 
 
+#: Which rain an hour is (#25). The first three are the rains
+#: rainfall-thresholds fits its lines on (``rainfall_thresholds.Rain``): rain
+#: gauges, the DPC radar alone (IT-DPC-SRI), the DPC «Merging» (radar and
+#: gauges). ``model`` is a weather model, analysis or forecast (Open-Meteo,
+#: ICON-2I).
+RainKind = Literal["gauges", "radar_sri", "merging", "model"]
+
+#: The rains that are measured, not modelled: none can be after the
+#: valuation time.
+OBSERVED_RAINS: tuple[RainKind, ...] = ("gauges", "radar_sri", "merging")
+
+#: The rains the landslide trigger reads against a line of their own (#25):
+#: a series with one of them is split by rain. Gauges and model rain are
+#: read, as before, against the Caine curve of the calibration.
+RADAR_RAINS: tuple[RainKind, ...] = ("radar_sri", "merging")
+
+
 class RainfallSample(_Frozen):
     """One hourly rainfall observation (mm).
 
@@ -118,10 +135,14 @@ class RainfallSample(_Frozen):
     dry (#19). The event reconstruction keeps such an hour inside the event,
     as rainfall-thresholds does, and the event then says its total is a lower
     bound.
+
+    ``rain`` says which rain the hour is (#25). ``None`` is not said, and
+    reads as before: model rain against the Caine curve of the calibration.
     """
 
     timestamp: datetime
     precipitation_mm: float | None = Field(..., ge=0.0)
+    rain: RainKind | None = None
 
 
 class RainfallSeries(_Frozen):
@@ -145,6 +166,11 @@ class RainfallSeries(_Frozen):
     def unmeasured_hours(self) -> int:
         """The hours in the series that were not measured."""
         return sum(1 for s in self.samples if s.precipitation_mm is None)
+
+    @property
+    def rains(self) -> frozenset[RainKind]:
+        """The rains of the series (#25); an hour not labelled counts as ``model``."""
+        return frozenset(s.rain or "model" for s in self.samples)
 
 
 class SeismicHistoryEvent(_Frozen):
@@ -224,6 +250,22 @@ class DynamicInputs(_Frozen):
     river_members_share: float | None = Field(default=None, ge=0.0, le=1.0)
     river_runs_in_a_row: int | None = Field(default=None, ge=0)
     river_size: Literal["large", "medium", "small", "none"] | None = None
+
+    @model_validator(mode="after")
+    def _observed_rain_not_after_valuation(self) -> DynamicInputs:
+        # #25: nothing measures the future. An observed hour after the
+        # valuation time is a wrong label (a forecast is `model`).
+        late = [
+            s.timestamp
+            for s in self.rainfall.samples
+            if s.rain in OBSERVED_RAINS and s.timestamp > self.valuation_time
+        ]
+        if late:
+            raise ValueError(
+                f"rain labelled as observed after the valuation time {self.valuation_time}: "
+                f"{late[0]} (a forecast is rain='model')"
+            )
+        return self
 
 
 class CellFeatureBundle(_Frozen):
@@ -321,6 +363,36 @@ class EventoPioggia(_Frozen):
         return self.ore_non_misurate > 0 or self.bordi_non_misurati
 
 
+class InnescoPioggia(_Frozen):
+    """One rain of the series against the line of that rain (#25).
+
+    When the series carries radar or Merging hours the trigger reads each
+    rain apart: for one rain, the hours of the others are not measured. The
+    line is the Caine curve of the calibration for gauges and model rain
+    (``soglia_fonte="caine"``), the line rainfall-thresholds fitted on that
+    rain otherwise (``"rainfall-thresholds"``, ``choose_threshold``).
+    ``soglia_alpha`` is the line as used: lowered by a recent earthquake and,
+    where no line was fitted on that rain, scaled by ``radar_gauge_factor``.
+    """
+
+    pioggia: RainKind
+    caine_excess: float = Field(..., ge=0.0)
+    soglia_alpha: float = Field(..., gt=0.0)
+    soglia_beta: float
+    soglia_fonte: Literal["caine", "rainfall-thresholds"]
+    #: The area of the line: a macroregion of the calibration, or the area
+    #: rainfall-thresholds resolved (a region, a macroregion, ``italy``).
+    area: str
+    #: Whether the line was fitted on this rain in this area; ``None`` for the
+    #: Caine curve of the calibration, which does not say.
+    soglia_tarata: bool | None = None
+    #: The scale applied to a line fitted on another rain (1 = none).
+    radar_gauge_factor: float = Field(default=1.0, gt=0.0)
+    #: rainfall-thresholds' reasons when the line is not calibrated there.
+    motivi: tuple[str, ...] = ()
+    evento_pioggia: EventoPioggia | None = None
+
+
 class MeteoBreakdown(_Frozen):
     caine_excess: float = Field(..., ge=0.0)
     caine_norm: float = Field(..., ge=0.0, le=1.0)
@@ -346,6 +418,11 @@ class MeteoBreakdown(_Frozen):
     #: placeholders. ``None`` = not recorded (rows written before), which
     #: reads as "no signals", not as "missing".
     segnali: dict[str, bool] | None = None
+    #: #25: each rain of the series against its own line, when the series
+    #: has radar or Merging hours; ``caine_excess`` and ``evento_pioggia``
+    #: above are then those of the rain furthest above its line. ``None`` =
+    #: one rain, read as before.
+    per_pioggia: tuple[InnescoPioggia, ...] | None = None
 
 
 class KinematicBreakdown(_Frozen):
@@ -535,7 +612,7 @@ class ComponentBreakdown(HazardBreakdown):
             "meteo_terms": self.meteo_terms.model_dump(
                 exclude={
                     campo
-                    for campo in ("cumulata_norm", "evento_pioggia", "segnali")
+                    for campo in ("cumulata_norm", "evento_pioggia", "segnali", "per_pioggia")
                     if getattr(self.meteo_terms, campo) is None
                 }
             ),
@@ -587,6 +664,12 @@ class ComponentBreakdown(HazardBreakdown):
                     + (" e bordi non misurati" if evento.bordi_non_misurati else "")
                     + ": la cumulata è un minimo"
                 )
+            # #25: a line not fitted on that rain there is said, not hidden.
+            motivi.extend(
+                f"soglia della pioggia {p.pioggia} non tarata su quella pioggia in {p.area}"
+                for p in self.meteo_terms.per_pioggia or ()
+                if p.soglia_tarata is False
+            )
             if self.measured():
                 parti.append(Reliability.of(sum(segnali.values()) / len(segnali), *motivi))
             else:
@@ -616,7 +699,18 @@ class ComponentBreakdown(HazardBreakdown):
         raw = dict(payload)
         meteo = raw.get("meteo_terms")
         if isinstance(meteo, dict) and isinstance(meteo.get("measured_overrides"), list):
-            raw["meteo_terms"] = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
+            meteo = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
+            raw["meteo_terms"] = meteo
+        if isinstance(meteo, dict) and isinstance(meteo.get("per_pioggia"), list):
+            raw["meteo_terms"] = {
+                **meteo,
+                "per_pioggia": tuple(
+                    {**p, "motivi": tuple(p["motivi"])}
+                    if isinstance(p, dict) and isinstance(p.get("motivi"), list)
+                    else p
+                    for p in meteo["per_pioggia"]
+                ),
+            }
         static = raw.get("static_terms")
         if isinstance(static, dict) and isinstance(static.get("ignoti"), list):
             raw["static_terms"] = {**static, "ignoti": tuple(static["ignoti"])}
@@ -939,6 +1033,8 @@ class RiskScore(_Frozen, Generic[BreakdownT_co]):  # noqa: UP046
 __all__: Sequence[str] = (
     "LANDSLIDE_FALLBACKS",
     "LANDSLIDE_SIGNALS",
+    "OBSERVED_RAINS",
+    "RADAR_RAINS",
     "SEISMIC_SIGNALS",
     "STATIC_TERMS",
     "AnyHazardBreakdown",
@@ -950,8 +1046,10 @@ __all__: Sequence[str] = (
     "FireWeatherState",
     "FloodBreakdown",
     "HazardBreakdown",
+    "InnescoPioggia",
     "KinematicBreakdown",
     "MeteoBreakdown",
+    "RainKind",
     "RainfallSample",
     "RainfallSeries",
     "RiskLevel",
