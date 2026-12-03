@@ -1,6 +1,6 @@
 ---
 name: limen-core
-description: Use when code joins two or more of the open-data libraries of agent-engineering-studio (dpc-radar, rainfall-thresholds, ispra-idrogeo, egms-client, firms-client, effis-client, fwi-chain, glofas-ewds, copernicus-ems, ingv-shakemap) or runs Limen's scoring engines - the rain against a landslide threshold, a fire inside its burnt perimeter, a forecast river peak and how far to trust it, an earthquake lowering a rain threshold, a computed index next to the official one.
+description: Use when code joins two or more of the open-data libraries of agent-engineering-studio (dpc-radar, icon2i, rainfall-thresholds, ispra-idrogeo, egms-client, firms-client, effis-client, fwi-chain, glofas-ewds, copernicus-ems, ingv-shakemap) or runs Limen's scoring engines - the rain against a landslide threshold, a fire inside its burnt perimeter, a forecast river peak and how far to trust it, an earthquake lowering a rain threshold, a computed index next to the official one.
 ---
 
 # limen-core
