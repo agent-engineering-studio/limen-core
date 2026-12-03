@@ -55,7 +55,12 @@ from limen_core.scoring.regional_thresholds import (
     SoilBlock,
     load_regional_thresholds,
 )
-from limen_core.scoring.seismic_decay import compute_seismic, riduzione_soglia_pioggia
+from limen_core.scoring.seismic_decay import (
+    compute_seismic,
+    fonte_pga,
+    riduzione_soglia_pioggia,
+    segnali_pga,
+)
 
 # How much "log10-excess above Caine threshold" should map to 1.0?
 # One full decade above threshold is already extreme — we cap norm() at
@@ -439,6 +444,21 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             as_of=bundle.dynamic.valuation_time,
             seismic=self._t.seismic,
         )
+        # #27: da dove viene la PGA che fa E, come segnale; i numeri non cambiano.
+        meteo_terms = meteo.breakdown
+        fonte = (
+            fonte_pga(
+                bundle.dynamic.seismic_history,
+                as_of=bundle.dynamic.valuation_time,
+                seismic=self._t.seismic,
+            )
+            if e > 0.0
+            else None
+        )
+        if fonte is not None and meteo_terms.segnali is not None:
+            meteo_terms = meteo_terms.model_copy(
+                update={"segnali": {**meteo_terms.segnali, **segnali_pga(fonte)}}
+            )
         # La severità del bruciato attenua l'ampiezza della campana, non la
         # sua forma (#67): con `fire_severity=None` il fattore F è identico a
         # prima, quindi nessun ricalibro è obbligato.
@@ -532,7 +552,7 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                 h=h,
                 k=k_value if monitored else 0.0,
                 static_terms=static.breakdown,
-                meteo_terms=meteo.breakdown,
+                meteo_terms=meteo_terms,
                 kinematic_terms=k_breakdown if monitored else None,
                 fire_severity_multiplier=fire_severity_mult,
                 fire_severity=bundle.dynamic.fire_severity,
