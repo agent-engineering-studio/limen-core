@@ -18,26 +18,11 @@ Math (per project doc §2.9):
 
 from __future__ import annotations
 
-import math
-
+from limen_core._numeric import clamp01 as _clamp01
+from limen_core._numeric import sigmoid as _sigmoid
 from limen_core.models.risk import KinematicBreakdown
 from limen_core.models.sensor import SensorFeatures
 from limen_core.scoring.regional_thresholds import KinematicBlock
-
-
-def _clamp01(x: float) -> float:
-    if x < 0.0:
-        return 0.0
-    if x > 1.0:
-        return 1.0
-    return x
-
-
-def _sigmoid(z: float) -> float:
-    if z >= 0:
-        return 1.0 / (1.0 + math.exp(-z))
-    ez = math.exp(z)
-    return ez / (1.0 + ez)
 
 
 def compute_kinematic(

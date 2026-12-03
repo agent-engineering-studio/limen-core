@@ -14,7 +14,6 @@ Both functions are pure: no I/O, no time-of-day surprises.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable
 
 from rainfall_thresholds import api_factor as _api_factor
@@ -35,14 +34,6 @@ def api_kohler_linsley(
     under its old name.
     """
     return _api_kohler_linsley(daily_precip_mm, decay_k=decay_k, initial=initial)
-
-
-def _sigmoid(z: float) -> float:
-    if z >= 0:
-        ez = math.exp(-z)
-        return 1.0 / (1.0 + ez)
-    ez = math.exp(z)
-    return ez / (1.0 + ez)
 
 
 def api_factor(

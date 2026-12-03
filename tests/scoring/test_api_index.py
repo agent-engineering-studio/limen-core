@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from limen_core.scoring.api import _sigmoid, api_factor, api_kohler_linsley
+from limen_core._numeric import sigmoid as _sigmoid
+from limen_core.scoring.api import api_factor, api_kohler_linsley
 from limen_core.scoring.regional_thresholds import load_regional_thresholds
 
 

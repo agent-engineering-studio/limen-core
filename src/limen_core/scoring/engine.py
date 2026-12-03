@@ -26,6 +26,7 @@ from datetime import timedelta
 
 from rainfall_thresholds import RainfallEvent
 
+from limen_core._numeric import clamp01 as _clamp01
 from limen_core.models.risk import (
     CellFeatureBundle,
     ComponentBreakdown,
@@ -55,16 +56,6 @@ from limen_core.scoring.seismic_decay import compute_seismic, riduzione_soglia_p
 # that point. Lives here (and not in the YAML) because it is internal
 # normalisation, not a tunable knob; the §2.4 paper allows ≥ 1 here.
 _CAINE_LOG_EXCESS_CAP = 1.0
-
-
-def _clamp01(x: float) -> float:
-    if x != x:  # NaN — never let a poison value propagate into the score
-        return 0.0
-    if x < 0.0:
-        return 0.0
-    if x > 1.0:
-        return 1.0
-    return x
 
 
 def _norm_slope(slope_deg: float | None, saturation_deg: float) -> float:

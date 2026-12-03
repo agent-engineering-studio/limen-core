@@ -14,10 +14,10 @@ l'altra. Regole diverse, forme diverse.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from limen_core._numeric import bell as _bell
 from limen_core.cascades.config import JointRainRule, PostFireFloodRule
 from limen_core.models.hazard import HazardType
 from limen_core.models.risk import RiskLevel
@@ -58,7 +58,7 @@ def post_fire_flood_multiplier(
         return 1.0
     if months_since_fire < 0.0 or months_since_fire > rule.window_months:
         return 1.0
-    bell = math.exp(-((months_since_fire - rule.peak_months) ** 2) / rule.curve_denominator)
+    bell = _bell(months_since_fire, peak=rule.peak_months, denominator=rule.curve_denominator)
     return 1.0 + (rule.max_multiplier - 1.0) * bell
 
 

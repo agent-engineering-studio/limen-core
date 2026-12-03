@@ -492,6 +492,11 @@ class ExposureBlock(_StrictModel):
     term contributes nothing (network not ingested, or beyond the bands)
     the CORINE 12x flags act as fallback — they also cover what the
     road/rail extract can't see (industrial 121, ports/airports 123-124).
+
+    The defaults are Limen's values from before the hazard files listed them,
+    and those files still list only the terms they change (flood and wildfire
+    leave out the weights and the cap). They are the documented exception to
+    "calibration is not shipped" (README, #29), not an oversight.
     """
 
     urban_here: float = Field(default=1.0, ge=0.0)
