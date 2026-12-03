@@ -28,6 +28,7 @@ from datetime import timedelta
 from rainfall_thresholds import ISTAT_REGIONS, PowerLawThreshold, RainfallEvent, choose_threshold
 
 from limen_core._numeric import clamp01 as _clamp01
+from limen_core.models.hazard import HazardType
 from limen_core.models.risk import (
     RADAR_RAINS,
     CellFeatureBundle,
@@ -52,18 +53,26 @@ from limen_core.scoring.caine import (
     evento_contro,
     soglia,
 )
-from limen_core.scoring.flood_forecast import flood_forecast_bonus
+from limen_core.scoring.flood.engine import FloodScoringEngine
+from limen_core.scoring.flood_forecast import flood_engine_bonus, flood_forecast_bonus
 from limen_core.scoring.kinematic import compute_kinematic
 from limen_core.scoring.post_fire import post_fire_factor, severity_multiplier
 from limen_core.scoring.regional_thresholds import (
     CaineBlock,
     CaineMacroregion,
+    FloodThresholds,
     RegionalThresholds,
     SnowBlock,
     SoilBlock,
+    load_hazard_thresholds,
     load_regional_thresholds,
 )
-from limen_core.scoring.seismic_decay import compute_seismic, riduzione_soglia_pioggia
+from limen_core.scoring.seismic_decay import (
+    compute_seismic,
+    fonte_pga,
+    riduzione_soglia_pioggia,
+    segnali_pga,
+)
 
 # How much "log10-excess above Caine threshold" should map to 1.0?
 # One full decade above threshold is already extreme — we cap norm() at
@@ -162,8 +171,16 @@ class _MeteoAggregate:
 class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
     """Stateless engine bound to a :class:`RegionalThresholds`."""
 
-    def __init__(self, thresholds: RegionalThresholds | None = None) -> None:
+    def __init__(
+        self,
+        thresholds: RegionalThresholds | None = None,
+        *,
+        flood_engine: FloodScoringEngine | None = None,
+    ) -> None:
         self._t: RegionalThresholds = thresholds or load_regional_thresholds()
+        # Read only with `flood_forecast.h_source: flood_engine` (#26); loaded
+        # from the calibration folder on first use when not given.
+        self._flood: FloodScoringEngine | None = flood_engine
         # The floor reuses the operational event reconstruction (same physical
         # event) but a lower T2 threshold line. Built once, per engine.
         self._caine_floor: CaineBlock | None = self._build_caine_floor()
@@ -500,6 +517,46 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
         )
 
     # ------------------------------------------------------------------
+    # Hydrology uplift
+    # ------------------------------------------------------------------
+    def _flood_bonus(self, bundle: CellFeatureBundle) -> float:
+        """The dynamic uplift of H (#8): 0 without a ``flood_forecast`` block.
+
+        ``h_source: formula`` (the default) is the pluvial/fluvial/coastal
+        sigmoids × the ISPRA hazard, as before; ``flood_engine`` reads the
+        signal from :class:`FloodScoringEngine` on the same bundle (#26).
+        """
+        cfg = self._t.flood_forecast
+        if cfg is None:
+            return 0.0
+        if cfg.h_source == "flood_engine":
+            if bundle.static.flood_hazard_norm is None:
+                return 0.0
+            return flood_engine_bonus(
+                flood_score=self._flood_engine().score(bundle).score,
+                coastal_surge_norm=bundle.dynamic.coastal_surge_norm,
+                flood_hazard_norm=bundle.static.flood_hazard_norm,
+                cfg=cfg,
+            )
+        return flood_forecast_bonus(
+            rain_72h_mm=bundle.dynamic.flood_forecast_rain_72h_mm,
+            river_discharge_ratio=bundle.dynamic.river_discharge_ratio,
+            coastal_surge_norm=bundle.dynamic.coastal_surge_norm,
+            flood_hazard_norm=bundle.static.flood_hazard_norm,
+            macroregion=self._macroregion(bundle),
+            cfg=cfg,
+        )
+
+    def _flood_engine(self) -> FloodScoringEngine:
+        """The flood engine H reads with ``h_source: flood_engine``: given, or the calibration's."""
+        if self._flood is None:
+            loaded = load_hazard_thresholds(HazardType.FLOOD)
+            if not isinstance(loaded, FloodThresholds):
+                raise TypeError(f"flood YAML validated as {type(loaded).__name__}")
+            self._flood = FloodScoringEngine(loaded)
+        return self._flood
+
+    # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
     def is_rescued_by_floor(self, bundle: CellFeatureBundle) -> bool:
@@ -552,6 +609,21 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             as_of=bundle.dynamic.valuation_time,
             seismic=self._t.seismic,
         )
+        # #27: da dove viene la PGA che fa E, come segnale; i numeri non cambiano.
+        meteo_terms = meteo.breakdown
+        fonte = (
+            fonte_pga(
+                bundle.dynamic.seismic_history,
+                as_of=bundle.dynamic.valuation_time,
+                seismic=self._t.seismic,
+            )
+            if e > 0.0
+            else None
+        )
+        if fonte is not None and meteo_terms.segnali is not None:
+            meteo_terms = meteo_terms.model_copy(
+                update={"segnali": {**meteo_terms.segnali, **segnali_pga(fonte)}}
+            )
         # La severità del bruciato attenua l'ampiezza della campana, non la
         # sua forma (#67): con `fire_severity=None` il fattore F è identico a
         # prima, quindi nessun ricalibro è obbligato.
@@ -573,21 +645,7 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             if bundle.static.flood_hazard_norm is not None
             else 0.0
         )
-        # Issue #8: dynamic flood uplift (pluvial/fluvial/coastal forecast ×
-        # ISPRA hazard). 0 when no flood block or no forecast ⇒ H = h_static.
-        flood_bonus = (
-            flood_forecast_bonus(
-                rain_72h_mm=bundle.dynamic.flood_forecast_rain_72h_mm,
-                river_discharge_ratio=bundle.dynamic.river_discharge_ratio,
-                coastal_surge_norm=bundle.dynamic.coastal_surge_norm,
-                flood_hazard_norm=bundle.static.flood_hazard_norm,
-                macroregion=self._macroregion(bundle),
-                cfg=self._t.flood_forecast,
-            )
-            if self._t.flood_forecast is not None
-            else 0.0
-        )
-        h = _clamp01(h_static + flood_bonus)
+        h = _clamp01(h_static + self._flood_bonus(bundle))
 
         k_value, k_breakdown = compute_kinematic(
             bundle.dynamic.sensor_features,
@@ -645,7 +703,7 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                 h=h,
                 k=k_value if monitored else 0.0,
                 static_terms=static.breakdown,
-                meteo_terms=meteo.breakdown,
+                meteo_terms=meteo_terms,
                 kinematic_terms=k_breakdown if monitored else None,
                 fire_severity_multiplier=fire_severity_mult,
                 fire_severity=bundle.dynamic.fire_severity,

@@ -16,6 +16,18 @@ Two memories, on purpose:
   event as it was, not the one already faded in days: the slope stays weak
   long after the ground has stopped moving.
 
+**How far to believe the PGA (#27).** A ShakeMap is ``automatic`` until a
+seismologist reviews it, and says how uncertain each point is (``STDPGA``,
+the standard deviation of ln PGA); an event without a map can still have a
+PGA estimated by a ground-motion model (``ingv_shakemap.estimate_pga``). A
+:class:`Shaking` carries where its PGA comes from, and :class:`PgaDiscount`
+says what to make of it: an automatic map, or an estimate, counts at the PGA
+``sigma_z`` standard deviations below its value (``pga · exp(-sigma_z * sigma)``;
+``sigma_z`` 1 is the low end of the 68 % range), or at ``factor_without_sigma``
+of it when no sigma is known. Without a discount for them, an automatic map
+counts as a reviewed one and an estimate does not count: what was done before
+either existed. A reviewed map, or a PGA of unknown origin, counts as it is.
+
 Every constant is a parameter and none has a default: they are calibration,
 and calibration belongs to whoever measured it. Pure functions, no I/O.
 """
@@ -26,6 +38,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal, Protocol
 
 from limen_core._numeric import sigmoid as _sigmoid
 
@@ -40,6 +53,72 @@ class Shaking:
     magnitude: float
     #: Peak ground acceleration at the place, in g.
     pga_g: float
+    #: Standard deviation of ln(PGA) (ShakeMap ``STDPGA``, or the model's); ``None``: not known.
+    sigma_ln_pga: float | None = None
+    #: The status of the map (``automatic``, ``RELEASED``/``reviewed``); ``None``: not known.
+    map_status: str | None = None
+    #: True when the PGA is a model's estimate and no map exists.
+    estimated: bool = False
+
+
+#: Where a PGA comes from; ``None`` when the caller did not say.
+PgaSource = Literal["reviewed", "automatic", "estimated"]
+
+
+def pga_source(event: Shaking) -> PgaSource | None:
+    """``estimated``, ``automatic`` (an unreviewed map), ``reviewed``; ``None`` not known."""
+    if event.estimated:
+        return "estimated"
+    if event.map_status is None:
+        return None
+    return "automatic" if event.map_status.strip().lower() == "automatic" else "reviewed"
+
+
+class _PgaValueLike(Protocol):
+    @property
+    def pga_g(self) -> float: ...
+    @property
+    def sigma_ln_pga(self) -> float | None: ...
+    @property
+    def estimated(self) -> bool: ...
+    @property
+    def map_status(self) -> str | None: ...
+
+
+def shaking_from(origin_time: datetime, magnitude: float, value: _PgaValueLike) -> Shaking:
+    """A :class:`Shaking` from an ``ingv_shakemap.PgaValue`` (a map's, or an ``Estimate.value``)."""
+    return Shaking(
+        origin_time,
+        magnitude,
+        value.pga_g,
+        sigma_ln_pga=value.sigma_ln_pga,
+        map_status=value.map_status,
+        estimated=value.estimated,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PgaDiscount:
+    """How much of a PGA that is not a reviewed map counts (#27)."""
+
+    #: The PGA at this many standard deviations of ln PGA below its value:
+    #: ``pga · exp(-sigma_z * sigma)``. 0 is the value itself, 1 the low end of the 68 % range.
+    sigma_z: float
+    #: Without a sigma, the PGA times this: in (0, 1].
+    factor_without_sigma: float
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.sigma_z) or self.sigma_z < 0:
+            raise ValueError(f"sigma_z must be >= 0, got {self.sigma_z}")
+        if not 0.0 < self.factor_without_sigma <= 1.0:
+            raise ValueError(
+                f"factor_without_sigma must be in (0, 1], got {self.factor_without_sigma}"
+            )
+
+    def apply(self, pga_g: float, sigma_ln_pga: float | None) -> float:
+        if sigma_ln_pga is None or not math.isfinite(sigma_ln_pga) or sigma_ln_pga < 0:
+            return pga_g * self.factor_without_sigma
+        return pga_g * math.exp(-self.sigma_z * sigma_ln_pga)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +137,10 @@ class SeismicParams:
     pga_scale_g: float
     #: Below this PGA the factor is 0, in g.
     pga_min_g: float
+    #: Automatic maps (#27). ``None``: they count as reviewed ones, as before.
+    automatic_maps: PgaDiscount | None = None
+    #: Estimated PGAs, no map (#27). ``None``: they do not count, as before.
+    estimates: PgaDiscount | None = None
 
     def __post_init__(self) -> None:
         for name in ("tau_days", "lookback_days", "pga_threshold_g", "pga_scale_g", "pga_min_g"):
@@ -88,23 +171,60 @@ def _age_days(event: Shaking, as_of: datetime) -> float:
     return (as_of - event.origin_time).total_seconds() / _DAY_S
 
 
-def decayed_pga(events: Iterable[Shaking], *, as_of: datetime, params: SeismicParams) -> float:
-    """The shaking that still counts at ``as_of``, in g: 0 with no earthquake that counts.
+def counted_pga(event: Shaking, *, params: SeismicParams) -> float | None:
+    """The PGA of ``event`` that counts, in g; ``None`` when it does not count.
 
-    Each earthquake of at least ``min_magnitude``, not in the future and not
-    older than ``lookback_days``, counts for ``pga_g * exp(-days / tau_days)``.
-    The answer is the largest of them, not their sum: two earthquakes do not
-    shake a place twice as hard as the stronger one did.
+    A reviewed map, or a PGA of unknown origin, counts as it is. An automatic
+    map counts discounted by ``params.automatic_maps``, as it is without it.
+    An estimate counts discounted by ``params.estimates``, not at all without it.
     """
-    largest = 0.0
+    source = pga_source(event)
+    if source == "estimated":
+        if params.estimates is None:
+            return None
+        return params.estimates.apply(event.pga_g, event.sigma_ln_pga)
+    if source == "automatic" and params.automatic_maps is not None:
+        return params.automatic_maps.apply(event.pga_g, event.sigma_ln_pga)
+    return event.pga_g
+
+
+def _strongest(
+    events: Iterable[Shaking], *, as_of: datetime, params: SeismicParams
+) -> tuple[float, Shaking | None]:
+    largest, which = 0.0, None
     for event in events:
         if event.magnitude < params.min_magnitude:
             continue
         days = _age_days(event, as_of)
         if days < 0 or days > params.lookback_days:
             continue
-        largest = max(largest, event.pga_g * math.exp(-days / params.tau_days))
-    return largest
+        pga = counted_pga(event, params=params)
+        if pga is None:
+            continue
+        decayed = pga * math.exp(-days / params.tau_days)
+        if which is None or decayed > largest:
+            largest, which = max(largest, decayed), event
+    return largest, which
+
+
+def decayed_pga(events: Iterable[Shaking], *, as_of: datetime, params: SeismicParams) -> float:
+    """The shaking that still counts at ``as_of``, in g: 0 with no earthquake that counts.
+
+    Each earthquake of at least ``min_magnitude``, not in the future and not
+    older than ``lookback_days``, counts for ``pga_g * exp(-days / tau_days)``.
+    The answer is the largest of them, not their sum: two earthquakes do not
+    shake a place twice as hard as the stronger one did. The PGA of each is
+    :func:`counted_pga`'s: as it is for a reviewed map.
+    """
+    return _strongest(events, as_of=as_of, params=params)[0]
+
+
+def strongest_source(
+    events: Iterable[Shaking], *, as_of: datetime, params: SeismicParams
+) -> PgaSource | None:
+    """Where the PGA of :func:`decayed_pga` comes from; ``None`` with no event or not known."""
+    _pga, event = _strongest(events, as_of=as_of, params=params)
+    return None if event is None else pga_source(event)
 
 
 def seismic_factor(pga_g: float, *, params: SeismicParams) -> float:
@@ -155,17 +275,26 @@ def rain_threshold_reduction(
         days = _age_days(event, as_of)
         if days < 0 or days > memory.lookback_days:
             continue
-        weight = seismic_factor(event.pga_g, params=params) * math.exp(-days / memory.memory_days)
+        pga = counted_pga(event, params=params)
+        if pga is None:
+            continue
+        weight = seismic_factor(pga, params=params) * math.exp(-days / memory.memory_days)
         largest = max(largest, weight)
     return memory.max_reduction * largest
 
 
 __all__ = [
+    "PgaDiscount",
+    "PgaSource",
     "SeismicParams",
     "Shaking",
     "ThresholdMemory",
+    "counted_pga",
     "decayed_pga",
+    "pga_source",
     "rain_threshold_reduction",
     "seismic",
     "seismic_factor",
+    "shaking_from",
+    "strongest_source",
 ]

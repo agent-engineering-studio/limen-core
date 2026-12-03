@@ -25,6 +25,7 @@ nav = [
   ] },
   { "The engines" = [
     { "Calibration" = "api/calibration.md" },
+    { "Where every weight comes from" = "weights.md" },
     { "Scoring" = "api/scoring.md" },
     { "Cascades" = "api/cascades.md" },
     { "Models" = "api/models.md" },
