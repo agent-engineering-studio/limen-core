@@ -69,8 +69,25 @@ def test_bonus_is_zero_without_static_hazard() -> None:
 
 def test_bonus_is_zero_without_any_forecast_signal() -> None:
     assert _bonus() == 0.0
-    # A zero reading is treated as no signal, not as sigmoid(-center).
-    assert _bonus(rain_72h_mm=0.0, river_discharge_ratio=0.0) == 0.0
+
+
+def test_a_zero_reading_is_a_reading() -> None:
+    # #26: 0.0 is a dry forecast or a dry river, not a missing input: it goes
+    # through the sigmoid like 0.1 mm would (before, it counted as None).
+    cfg = _ff()
+    mr = cfg.macroregions["italy_default"]
+    pluvial = _sigmoid(-mr.center_mm / mr.steepness_mm)
+    fluvial = _sigmoid(-cfg.discharge_ratio_center / cfg.discharge_ratio_steepness)
+    assert _bonus(rain_72h_mm=0.0) == pytest.approx(cfg.hazard_uplift * 0.5 * pluvial, rel=1e-12)
+    assert _bonus(river_discharge_ratio=0.0) == pytest.approx(
+        cfg.hazard_uplift * 0.5 * fluvial, rel=1e-12
+    )
+    # The example of the CHANGELOG: 0.5 · 0.5 · sigmoid(-2.5) = 0.01896.
+    assert _bonus(rain_72h_mm=0.0, river_discharge_ratio=0.0) == pytest.approx(
+        0.018964545005, rel=1e-9
+    )
+    # Continuous: 0.0 and a trace of rain differ by a trace.
+    assert _bonus(rain_72h_mm=0.0) == pytest.approx(_bonus(rain_72h_mm=1e-9), rel=1e-6)
 
 
 def test_bonus_is_uplift_times_hazard_times_strongest_signal() -> None:
