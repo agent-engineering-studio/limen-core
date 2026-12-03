@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.11.4] - 2026-12-03
+## [0.12.1] - 2026-12-03
 
 ### Changed
 
@@ -18,6 +18,18 @@ All notable changes to this project are documented here. The format follows
   `$DATA_ROOT/egms-client`, then the user cache; the docs and the message of
   `ground_motion_before` say the new name. The readings `ground_motion` and
   `ground_motion_before` are unchanged.
+
+## [0.12.0] - 2026-12-03
+
+### Changed
+
+- `rainfall-thresholds~=0.7.0` (was `~=0.6.0`). Its checker is now the shared
+  one of limen-common, so the `Misquote` that `check_rain_text` returns (and
+  `limen_core.rain_grounding` re-exports) has the shared fields: `said`,
+  `fault`, `unit`, `key`, `fact` in place of `text`, `unit`, `fault`,
+  `nearest`. `ITALICA_T5`, `threshold_for`, the events and `auc` that
+  limen-core uses are unchanged; 0.7 adds lines per rain and region and a
+  T1-T50 ladder (`choose_threshold`), not used here yet.
 
 ## [0.11.3] - 2026-12-03
 

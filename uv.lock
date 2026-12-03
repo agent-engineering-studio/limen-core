@@ -750,7 +750,7 @@ http = [
 
 [[package]]
 name = "limen-core"
-version = "0.11.4"
+version = "0.12.1"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -811,7 +811,7 @@ requires-dist = [
     { name = "limen-core", extras = ["idrogeo"], marker = "extra == 'evidence'" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "rainfall-thresholds", specifier = "~=0.6.0" },
+    { name = "rainfall-thresholds", specifier = "~=0.7.0" },
 ]
 provides-extras = ["idrogeo", "evidence"]
 
@@ -1701,11 +1701,14 @@ wheels = [
 
 [[package]]
 name = "rainfall-thresholds"
-version = "0.6.0"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/6d/5d/0323b1fd2ac12f943970e9c55b83f0c4582ff02668a79dcd165d2525cdf5/rainfall_thresholds-0.6.0.tar.gz", hash = "sha256:d00a63a5400635de7d85c8cc2ad6af0fa3388ed9405c2d94736e33aaee99c943", size = 55933, upload-time = "2026-11-29T09:11:57.837Z" }
+dependencies = [
+    { name = "limen-common" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2c/37/33be78c658eccc5c6722e7235ae36c97862661f14e0a455d498f7fb19f60/rainfall_thresholds-0.7.0.tar.gz", hash = "sha256:a4f1d8eca45a1357b81152393cac563e466210d3cc7fd13c5c8ba53354f19fb2", size = 73507, upload-time = "2026-12-03T10:27:18.864Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1d/cf/431fafbd91d0716a546ad2a684fd9650bd830c1ad6235238b49ac6d53c90/rainfall_thresholds-0.6.0-py3-none-any.whl", hash = "sha256:d7b97dab1f2281567a07982ed55a32bb07b8a826979b8d981a8f8480f9f8943b", size = 49921, upload-time = "2026-11-29T09:11:56.466Z" },
+    { url = "https://files.pythonhosted.org/packages/41/39/f23dc150c21da9fce19081ce495a0dff10cbb97a46d2a42564e2c7682b10/rainfall_thresholds-0.7.0-py3-none-any.whl", hash = "sha256:7c62049ce0546fa35db2af8856a865179b8f5c98f00b27eace2796ef38956fb5", size = 66372, upload-time = "2026-12-03T10:27:17.784Z" },
 ]
 
 [[package]]
