@@ -798,6 +798,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+dem = [
+    { name = "numpy" },
+]
 evidence = [
     { name = "copernicus-ems", extra = ["geo"] },
     { name = "dpc-radar", extra = ["facts"] },
@@ -817,7 +820,7 @@ idrogeo = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "limen-core", extra = ["evidence"] },
+    { name = "limen-core", extra = ["dem", "evidence"] },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -832,8 +835,12 @@ docs = [
 ]
 measure = [
     { name = "egms-client", extra = ["raster", "tables"] },
+    { name = "httpx" },
+    { name = "imageserver-export" },
     { name = "ispra-idrogeo" },
+    { name = "limen-core", extra = ["dem"] },
     { name = "pyproj" },
+    { name = "rasterio" },
 ]
 
 [package.metadata]
@@ -852,14 +859,16 @@ requires-dist = [
     { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },
     { name = "limen-common", specifier = "~=0.1" },
     { name = "limen-core", extras = ["idrogeo"], marker = "extra == 'evidence'" },
+    { name = "numpy", marker = "extra == 'dem'", specifier = ">=1.26" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rainfall-thresholds", specifier = "~=0.7.0" },
 ]
-provides-extras = ["idrogeo", "evidence"]
+provides-extras = ["idrogeo", "evidence", "dem"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "limen-core", extras = ["dem"] },
     { name = "limen-core", extras = ["evidence"] },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pytest", specifier = ">=8.3" },
@@ -875,8 +884,12 @@ docs = [
 ]
 measure = [
     { name = "egms-client", extras = ["raster", "tables"], specifier = "~=0.13.0" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "imageserver-export", specifier = "~=0.4.0" },
     { name = "ispra-idrogeo", specifier = "~=0.17.0" },
+    { name = "limen-core", extras = ["dem"] },
     { name = "pyproj", specifier = ">=3.6" },
+    { name = "rasterio", specifier = ">=1.3" },
 ]
 
 [[package]]

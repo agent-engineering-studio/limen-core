@@ -14,8 +14,8 @@ functions, no I/O: fetching is the caller's.
   ``imageserver-export`` (``HRL_ImperviousnessDensity_2018``,
   ``HRL_TreeCoverDensity_2018``, percentages). :func:`from_land_cover`.
 * **TWI**: ``ln(a / tan β)`` from the specific catchment area and the slope,
-  :func:`twi`. The flow accumulation needs a DEM (TINITALY, 10 m), which no
-  library here reads: the caller brings it.
+  :func:`twi`. The flow accumulation needs a DEM (TINITALY, 10 m):
+  :mod:`limen_core.terrain` computes it from the grid the caller reads.
 
 Not measured is ``None``, never 0: a sea pixel, a sentinel, a layer that
 answered nothing. :func:`with_layers` puts the values into a

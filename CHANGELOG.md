@@ -6,6 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `limen_core.terrain` (#28): the TWI of a DEM, not only of a point. Pure
+  functions over numpy arrays (new extra `dem`, not in the base
+  dependencies): `fill_depressions` (Priority-Flood+ε, Barnes et al. 2014:
+  pits raised to their spill height, flats tilted by one ulp a step, so
+  every cell drains to the edge), `d8_receivers` (steepest of eight
+  neighbours, ties in a fixed order), `flow_accumulation`,
+  `specific_catchment_area` (D8, contour width = one cell side),
+  `slope_deg` (Horn), `twi` (`ln(a / tan β)`; a flat cell is NaN unless
+  the caller gives `min_slope_deg`), `value_at` (NaN → `None`). Tested on a
+  plane, a V valley, a pit and a flat with known answers.
+- `limen_core.susceptibility`: a frequency-ratio model (`frequency_ratio`,
+  `frequency_ratio_fit`, `bins`; per class the landslide rate over the
+  area's, shrunk to 1 by `prior` rows, score = sum of `ln` ratios, an
+  unknown factor adds nothing), `SpatialCV.held_out` (every row as its
+  fold scored it) and `block_bootstrap` (an interval for the pooled
+  held-out AUC, or for the difference of two models on the same folds, by
+  resampling blocks, not cells).
+- `benchmarks/susceptibility.py` (the `measure` group): TINITALY 1.1 10 m
+  (INGV, CC BY 4.0, tiles downloaded without a key), the IdroGEO 1:100,000
+  lithology (WMS, read back by legend colour; "Materiale rimobilitato
+  (frane)" read as unknown), the Copernicus HRL, and IFFI polygons of
+  IdroGEO open data as the label; the model against S on the same folds.
+  First run, Bologna Apennine and foothills (EPSG:32632 650-700 km E,
+  4900-4930 km N), 24,000 points every 250 m, 4,059 inside an IFFI
+  polygon, blocks of 5 km, 10 folds, one block of buffer, 95 % interval
+  over held-out blocks: the model (slope, TWI, lithology) 0.726
+  [0.694, 0.757]; S as the engine computes it from the slope and
+  `iffi_density_500` (PAI and `litho_weight` not read) 0.669
+  [0.627, 0.709], difference +0.057 [+0.024, +0.087]; `iffi_density_500`
+  alone 0.718 [0.680, 0.754], difference +0.008 [-0.023, +0.034]. The
+  EEA ImageServer answered 503 during the run: imperviousness and tree
+  cover were not read. Not wired: the model does not beat the IFFI term it
+  would replace, and every municipality of the box is in the "surveyed"
+  IFFI stratum, so the "thin" one, where it would matter, is not measured.
+  No score changes.
+
 ## [0.16.0] - 2026-12-03
 
 ### Added
