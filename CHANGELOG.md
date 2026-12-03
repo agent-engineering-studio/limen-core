@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `land_cover`, a reading of `limen_core.evidence` through
+  [imageserver-export](https://github.com/agent-engineering-studio/imageserver-export)
+  `~=0.4.0` (in the `evidence` extra): the mean, range and valid share of a
+  Copernicus Land layer in the box of `radius_m` (500) around a cell, at
+  20 m, with the layer's `edition` (its reference year, 2018) so a 2018 map
+  is never read as today's. `mean` is `None` where no pixel holds data (the
+  sea), never 0. Percentage layers (imperviousness, tree cover) are read
+  with `valid_range` 0-100, so the 254/255 sentinels stay out of the mean.
+  `DEFAULT_PLAN` asks it for the first three cells: imperviousness for
+  `flood` (the soil that makes the same rain run off), tree cover for
+  `wildfire` (the fuel). It does not enter any score: that is #28, after a
+  validation on held-out areas.
+
 ## [0.12.1] - 2026-12-03
 
 ### Changed
