@@ -584,15 +584,16 @@ wheels = [
 
 [[package]]
 name = "ingv-shakemap"
-version = "0.5.0"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
+    { name = "limen-common", extra = ["http"] },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/12/c766657e0bd1fd5f805da33a7faff61948b0ce5712ebdbd0baf7c8319c45/ingv_shakemap-0.5.0.tar.gz", hash = "sha256:9f64b10eab7e61b3b1abc336be8a7dec941d07ed9fbfd23687563aa857533ca2", size = 208017, upload-time = "2026-11-29T09:12:13.778Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/26/d4/33b6732bb2e98fe8f6eba82215f4a5ebd0de6d32097ebee2cd06989751f2/ingv_shakemap-0.6.0.tar.gz", hash = "sha256:602376f9930d1439ba8840ae364271538c58f8f8e4e3d3338da0ec35a3a708ff", size = 213300, upload-time = "2026-12-03T10:18:43.213Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d5/1f/16d47f5d3945723084c5b4ff9d91d11d11f474f0dc0776ba6e4ed0d76790/ingv_shakemap-0.5.0-py3-none-any.whl", hash = "sha256:94d8c1790d5ab7f3ee1f950b81d9024abcf6b79698a550f938ea5fe384fb8829", size = 200522, upload-time = "2026-11-29T09:12:12.271Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/a0/b91a4ae3f340f7b03a6c6a8147ecc3de7b44480f6f41ac3258ef441083b2/ingv_shakemap-0.6.0-py3-none-any.whl", hash = "sha256:e672d30d32b5e3774b397e77d3bc6e94d1a6f257ca843bcb379fce76c9b9ac8b", size = 205457, upload-time = "2026-12-03T10:18:41.773Z" },
 ]
 
 [[package]]
@@ -748,7 +749,7 @@ http = [
 
 [[package]]
 name = "limen-core"
-version = "0.11.2"
+version = "0.11.3"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -804,7 +805,7 @@ requires-dist = [
     { name = "fwi-chain", specifier = "~=2.0" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
-    { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
+    { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },
     { name = "limen-core", extras = ["idrogeo"], marker = "extra == 'evidence'" },
     { name = "pydantic", specifier = ">=2.9" },
