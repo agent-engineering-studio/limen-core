@@ -68,6 +68,72 @@ All notable changes to this project are documented here. The format follows
   `ems_events` and `ems_observed` (copernicus-ems observed events and their
   masks), `perimeter_events` and `detection_events` (EFFIS and FIRMS). No
   score changes.
+- The IFFI density can be read against how much IFFI surveyed there (#22).
+  Under-mapped areas no longer have to look stable just because few
+  landslides were recorded:
+  - `CellFeatureBundle.iffi_inventario` (`IffiInventario`: `rispetto_italia`,
+    the IFFI landslides per km² of P3+P4 hazard land as a share of Italy's,
+    judged for a municipality by its province, `None` when not measured; and
+    `scarso`, ispra-idrogeo's `Reliability.thin`). Default `None`: not carried.
+    `limen_core.iffi.IffiReliability.per_bundle()` builds it, and
+    `IffiReliability.rispetto_giudicato` gives the ratio it uses.
+  - `StaticBreakdown.iffi_strato` gives every scored cell its stratum, so a
+    backtest can report the cells where IFFI is thin separately. The values
+    are `"thin"` or `"surveyed"`, computed by `limen_core.backtest.iffi_stratum`
+    (`None` without the reliability). `IffiInventario.inventario_scarso` lets
+    `iffi_stratum` read it like an `IffiReliability`. `affidabilita()` says when the inventory is thin; its share
+    does not change.
+  - A new option, `static.iffi_affidabilita` (`attiva`, `riferimento`,
+    `minimo`), is **off by default** until a backtest (#23) measures it. When
+    on, the density is divided by
+    `r = clamp(rispetto_italia / riferimento, minimo, 1)` before saturation,
+    and `StaticBreakdown.iffi_correzione` records `r`. Only the `iffi_density`
+    term moves. The test calibration ships the block off, with `riferimento: 1.0`
+    (Italy's figure) and `minimo: 0.2` (ispra-idrogeo's `THIN`, a ×5 cap),
+    both marked DA TARARE.
+
+  Without the reliability, or with the option off, every score is as before.
+  Both new keys go into `factors_payload` only when set.
+
+- The landslide trigger reads radar rain against lines fitted on radar rain
+  (#25), with rainfall-thresholds 0.7 (lines per rain). Everything comes
+  through the bundle:
+  - `RainfallSample.rain` (`RainKind`: `"gauges"`, `"radar_sri"`,
+    `"merging"`, `"model"`), default `None` = not said, read as before.
+    `DynamicInputs` refuses an observed rain (`OBSERVED_RAINS`) after the
+    valuation time: a forecast is `"model"`. `RainfallSeries.rains`.
+  - When the series has radar (`radar_sri`) or Merging hours (`RADAR_RAINS`),
+    the Caine trigger reads each rain apart: for one rain the hours of the
+    others are not measured. Radar and Merging hours go against
+    `rainfall_thresholds.choose_threshold(area, rain=...)`, the area being
+    the region of an AOI named `it-<region>` (`it-liguria` → Liguria), or else
+    the macroregion of the calibration; gauges and model rain (the forecast
+    after now) keep the Caine curve of the calibration. Every line is lowered
+    by a recent earthquake as before. The trigger is the rain furthest above
+    its line; `caine_excess` and `evento_pioggia` are that rain's.
+  - No single radar factor where a line fitted on that rain exists (radar
+    alone: always, Italy, macroregions, Liguria, Trentino-Alto Adige). Merging
+    has no fitted line yet: rainfall-thresholds gives the gauge line, marked
+    not calibrated, and the new optional `caine.radar_gauge_factor`
+    (`{merging: f, radar_sri: f}`, default 1, i.e. the gauge line as it is)
+    scales it. The calibration ships no value.
+  - `MeteoBreakdown.per_pioggia`: one `InnescoPioggia` per rain (rain, excess,
+    line α/β as used, `soglia_fonte` `"caine"` or `"rainfall-thresholds"`,
+    area, `soglia_tarata`, `radar_gauge_factor`, rainfall-thresholds'
+    `motivi`, its `evento_pioggia`). In `factors_payload` only when present;
+    `from_factors` restores its tuples. `affidabilita()` names a line not
+    calibrated on that rain.
+  - `landslide.assess(rain=...)`: the rain the source measures, passed to
+    rainfall-thresholds, which refuses a line fitted on another rain unless
+    `radar_gauge_factor` bridges a gauge line.
+  - `scoring.caine.compute_against`, `evento_contro` and `soglia`: the same
+    computations against a line given as it is.
+
+  A series without radar or Merging hours scores exactly as before (no
+  label, `model` or `gauges`). The relative cumulata (`cumulata`), the rain
+  floor and rain-on-snow still read every hour of the series, whatever its
+  rain.
+
 - One flood model, and how far GloFAS can be trusted on a river (#26). Three
   calibration options, all **off by default** (no backtest yet, #23: every
   number is DA TARARE / to calibrate):
@@ -92,6 +158,31 @@ All notable changes to this project are documented here. The format follows
   `flood.fluvial_evidence`). `FloodBreakdown` gains `fluvial_unweighted`,
   `fluvial_hold_back` and `segnali_fiume`, `None` and out of the payload
   while both blocks are off, so rows, signals and reliability stay as before.
+
+- Static layers of a cell (#28, in part). `StaticFactors` gains
+  `tree_cover_norm` (HRL Tree Cover Density, 0-1), `lithology_class` (a class
+  of ISPRA's 1:100,000 lithological map) and `layer_sources`, the
+  `LayerSource` (layer and edition year) each value was read from; every new
+  field is optional, `None` = unknown, never 0. `limen_core.static_layers`
+  turns what the libraries answer into those fields, pure functions:
+  `from_point_hazard` (slope and lithology of an `ispra_idrogeo`
+  `PointHazard`, layers `idrogeo:slope10` and `idrogeo:idrogeo_litologia_100k`,
+  `-9999` at sea is unknown), `from_land_cover` (the `land_cover` reading of
+  `evidence`, through imageserver-export: a percentage to a share, the
+  sentinels above 100 unknown, the edition kept), `twi` (`ln(a / tan β)`
+  from a specific catchment area the caller brings from a DEM; `None` on flat
+  ground), `lithology_class` (the 19 classes of the layer's legend, by code,
+  Italian or English title) and `with_layers`.
+- `StaticBreakdown.strati_ignoti` and `STATIC_LAYERS`: the layers (`slope`,
+  `twi`, `lithology_class`, `imperviousness`, `tree_cover`) the cell does not
+  have. Reported only: S, the score and `affidabilita()` do not move (the
+  payload of a row without it keeps its keys).
+- `limen_core.susceptibility.spatial_cv`: cross-validation of a
+  susceptibility model by blocks of space (blocks dealt to folds with a seed,
+  an optional buffer of blocks kept out of training), with the AUC of
+  `limen_core.verification` per fold and pooled; `fixed(score)` runs the model
+  in place on the same folds. The function only: no model is validated here,
+  and `iffi_density` stays in S with its weight until one is.
 
 ### Changed
 

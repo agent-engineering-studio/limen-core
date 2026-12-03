@@ -94,7 +94,8 @@ def test_landslide_breakdown_keeps_the_keys_consumers_read() -> None:
     assert breakdown["s"] == 0.4
     assert breakdown["k"] == 0.0
     assert breakdown["kinematic_terms"] is None
-    # I cinque termini restano; `ignoti` (#19) si aggiunge, non sostituisce.
+    # I cinque termini restano; `ignoti` (#19) e lo strato IFFI (#22) si
+    # aggiungono, non sostituiscono.
     assert set(breakdown["static_terms"]) == {
         "susc_ispra",
         "iffi_density",
@@ -102,6 +103,9 @@ def test_landslide_breakdown_keeps_the_keys_consumers_read() -> None:
         "pai",
         "litho_weight",
         "ignoti",
+        "strati_ignoti",
+        "iffi_strato",
+        "iffi_correzione",
     }
     # Il livello superiore non guadagna nulla.
     assert set(dumped) == {

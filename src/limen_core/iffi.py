@@ -10,8 +10,11 @@ inventory is thin (``Reliability.thin``, a municipality judged by its
 province), and the sentence that says it (``Reliability.reading``). Here it
 becomes a model to show **next to** the IFFI contribution of a score.
 
-To show only: it changes neither the weight of ``iffi_density_500`` nor any
-score. Whether and how to weigh it is for the backtest to measure.
+To show, and since #22 to weigh if asked: :meth:`IffiReliability.per_bundle`
+is what the landslide engine reads (``CellFeatureBundle.iffi_inventario``).
+The engine always reports the IFFI stratum of the cell; it divides the IFFI
+density by the reliability only with ``static.iffi_affidabilita.attiva`` in
+the calibration, off by default until a backtest measures it.
 
 **The field names stay in Italian.** :class:`IffiReliability` keeps the
 names it had in Limen (``livello``, ``codice``, ``frane``, ``lettura``,
@@ -30,6 +33,8 @@ from typing import Literal
 
 from ispra_idrogeo.reliability import NOT_MEASURED_IT, reliability
 from pydantic import BaseModel, ConfigDict
+
+from limen_core.models.risk import IffiInventario
 
 Level = Literal["comuni", "regioni"]
 
@@ -69,6 +74,22 @@ class IffiReliability(BaseModel):
     #: The day ispra-idrogeo built the table.
     aggiornata_al: str
     fonte: str
+
+    @property
+    def rispetto_giudicato(self) -> float | None:
+        """The share of Italy's landslides per km² of hazard land this area is judged by.
+
+        A municipality is judged by its province (``Reliability.judged``).
+        """
+        if self.livello == "comuni":
+            return self.provincia_rispetto_italia
+        return self.rispetto_italia
+
+    def per_bundle(self) -> IffiInventario:
+        """What the landslide engine reads of it (#22): ``CellFeatureBundle.iffi_inventario``."""
+        return IffiInventario(
+            rispetto_italia=self.rispetto_giudicato, scarso=self.inventario_scarso
+        )
 
 
 def iffi_reliability(level: Level, code: str | int | None) -> IffiReliability | None:

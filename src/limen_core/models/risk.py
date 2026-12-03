@@ -48,6 +48,18 @@ class _Frozen(BaseModel):
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
+class LayerSource(_Frozen):
+    """Where a static value was read (#28): the layer, and the year it describes.
+
+    ``edition`` is the reference year of the layer (``"2018"`` for
+    ``HRL_ImperviousnessDensity_2018``), ``None`` when the layer names none:
+    not known, never "today". A 2018 map is not read as this year's.
+    """
+
+    layer: str = Field(..., min_length=1)
+    edition: str | None = None
+
+
 class StaticFactors(_Frozen):
     """Per-cell static factors (mirror of ``cell_static_factors`` columns).
 
@@ -98,6 +110,18 @@ class StaticFactors(_Frozen):
     # V1 non le legge, lo sfidante ML sì, e finché il bundle non le portava le
     # imparava sui valori veri e le riceveva a zero (#568). NULL = nessun
     # pixel nella cella: lo sfidante lo legge come non misurato (#698).
+    # #28 — Copernicus HRL Tree Cover Density, share of the cell under tree
+    # canopy (0-1). Not in S: a predictor for a susceptibility model still to
+    # be validated. NULL = unknown, which is not 0 (= no trees).
+    tree_cover_norm: float | None = Field(default=None, ge=0.0, le=1.0)
+    # #28 — the class of the ISPRA 1:100,000 lithology (the legend of
+    # `idrogeo:idrogeo_litologia_100k`, `static_layers.LITHOLOGY_CLASSES`).
+    # Not in S, and no `litho_weight` is derived from it here. NULL = unknown.
+    lithology_class: str | None = None
+    # #28 — the layer and edition each static value was read from, by field
+    # name (`slope_deg`, `twi`, `lithology_class`, `imperviousness_norm`,
+    # `tree_cover_norm`, ...). A field without an entry: source not recorded.
+    layer_sources: dict[str, LayerSource] = Field(default_factory=dict)
     insar_velocity_mmy: float | None = None
     insar_accel_mmy2: float | None = None
     insar_scatterer_count: int | None = Field(default=None, ge=0)
@@ -110,6 +134,23 @@ class StaticFactors(_Frozen):
     velocita_verticale_p10_mmy: float | None = None
 
 
+#: Which rain an hour is (#25). The first three are the rains
+#: rainfall-thresholds fits its lines on (``rainfall_thresholds.Rain``): rain
+#: gauges, the DPC radar alone (IT-DPC-SRI), the DPC «Merging» (radar and
+#: gauges). ``model`` is a weather model, analysis or forecast (Open-Meteo,
+#: ICON-2I).
+RainKind = Literal["gauges", "radar_sri", "merging", "model"]
+
+#: The rains that are measured, not modelled: none can be after the
+#: valuation time.
+OBSERVED_RAINS: tuple[RainKind, ...] = ("gauges", "radar_sri", "merging")
+
+#: The rains the landslide trigger reads against a line of their own (#25):
+#: a series with one of them is split by rain. Gauges and model rain are
+#: read, as before, against the Caine curve of the calibration.
+RADAR_RAINS: tuple[RainKind, ...] = ("radar_sri", "merging")
+
+
 class RainfallSample(_Frozen):
     """One hourly rainfall observation (mm).
 
@@ -118,10 +159,14 @@ class RainfallSample(_Frozen):
     dry (#19). The event reconstruction keeps such an hour inside the event,
     as rainfall-thresholds does, and the event then says its total is a lower
     bound.
+
+    ``rain`` says which rain the hour is (#25). ``None`` is not said, and
+    reads as before: model rain against the Caine curve of the calibration.
     """
 
     timestamp: datetime
     precipitation_mm: float | None = Field(..., ge=0.0)
+    rain: RainKind | None = None
 
 
 class RainfallSeries(_Frozen):
@@ -145,6 +190,11 @@ class RainfallSeries(_Frozen):
     def unmeasured_hours(self) -> int:
         """The hours in the series that were not measured."""
         return sum(1 for s in self.samples if s.precipitation_mm is None)
+
+    @property
+    def rains(self) -> frozenset[RainKind]:
+        """The rains of the series (#25); an hour not labelled counts as ``model``."""
+        return frozenset(s.rain or "model" for s in self.samples)
 
 
 class SeismicHistoryEvent(_Frozen):
@@ -225,6 +275,47 @@ class DynamicInputs(_Frozen):
     river_runs_in_a_row: int | None = Field(default=None, ge=0)
     river_size: Literal["large", "medium", "small", "none"] | None = None
 
+    @model_validator(mode="after")
+    def _observed_rain_not_after_valuation(self) -> DynamicInputs:
+        # #25: nothing measures the future. An observed hour after the
+        # valuation time is a wrong label (a forecast is `model`).
+        late = [
+            s.timestamp
+            for s in self.rainfall.samples
+            if s.rain in OBSERVED_RAINS and s.timestamp > self.valuation_time
+        ]
+        if late:
+            raise ValueError(
+                f"rain labelled as observed after the valuation time {self.valuation_time}: "
+                f"{late[0]} (a forecast is rain='model')"
+            )
+        return self
+
+
+class IffiInventario(_Frozen):
+    """How far the IFFI inventory can be trusted where the cell is (#22).
+
+    From ``ispra_idrogeo.reliability`` for the municipality of the cell
+    (``limen_core.iffi.IffiReliability.per_bundle()``): ``rispetto_italia`` is
+    the IFFI landslides per km² of land in landslide hazard P3+P4, as a share
+    of Italy's figure, the municipality is judged by (its province's);
+    ``None`` under 1 km² of hazard land, not measured. ``scarso`` is
+    ``Reliability.thin``: a low IFFI density there may mean little surveyed.
+    """
+
+    rispetto_italia: float | None = Field(default=None, ge=0.0)
+    scarso: bool = False
+
+    @property
+    def inventario_scarso(self) -> bool:
+        """``scarso`` under the name ``limen_core.backtest.iffi_stratum`` reads."""
+        return self.scarso
+
+
+#: The IFFI strata of :attr:`StaticBreakdown.iffi_strato` (#22), those of
+#: ``limen_core.backtest.iffi_stratum``: the inventory is thin there, or not.
+IffiStrato = Literal["thin", "surveyed"]
+
 
 class CellFeatureBundle(_Frozen):
     """Engine input — everything needed to score one cell at one moment."""
@@ -240,6 +331,9 @@ class CellFeatureBundle(_Frozen):
     # Col default vuoto il motore risolve da sé, e chi vuole una curva
     # precisa — un test, un confronto — la dichiara.
     macroregion: str | None = None
+    #: #22: the IFFI reliability of the cell's municipality. ``None`` = not
+    #: carried: the IFFI term is as before and has no stratum.
+    iffi_inventario: IffiInventario | None = None
 
     @model_validator(mode="after")
     def _cell_id_consistency(self) -> CellFeatureBundle:
@@ -256,6 +350,18 @@ class CellFeatureBundle(_Frozen):
 # ---------------------------------------------------------------------------
 #: The static terms of the landslide engine, by the name ``StaticBreakdown`` gives them.
 STATIC_TERMS: tuple[str, ...] = ("susc_ispra", "iffi_density", "slope", "pai", "litho_weight")
+
+#: The static layers a susceptibility model reads (#28), by the name
+#: ``StaticBreakdown.strati_ignoti`` gives them, with the ``StaticFactors``
+#: field each one fills. Only ``slope`` is also a term of S: the others are
+#: read, reported and not scored until a model is validated on held-out areas.
+STATIC_LAYERS: dict[str, str] = {
+    "slope": "slope_deg",
+    "twi": "twi",
+    "lithology_class": "lithology_class",
+    "imperviousness": "imperviousness_norm",
+    "tree_cover": "tree_cover_norm",
+}
 
 #: The day's landslide inputs, by the id :meth:`ComponentBreakdown.segnali` gives them.
 LANDSLIDE_SIGNALS: tuple[str, ...] = ("pioggia", "api", "umidita_suolo")
@@ -289,6 +395,18 @@ class StaticBreakdown(_Frozen):
     #: score does not move; this says that the 0 is "unknown", not "measured
     #: low". ``None`` = not recorded (rows written before), ``()`` = all known.
     ignoti: tuple[str, ...] | None = None
+    #: The static layers the cell does not have (#28), by name in
+    #: :data:`STATIC_LAYERS`. They do not enter S (``slope`` aside, which
+    #: ``ignoti`` already holds) nor the reliability: this says what a
+    #: susceptibility model would be missing. ``None`` = not recorded.
+    strati_ignoti: tuple[str, ...] | None = None
+    #: #22: the IFFI stratum of the cell, for a backtest that reports the
+    #: cells where IFFI is thin apart. ``None`` = the bundle did not carry the
+    #: IFFI reliability.
+    iffi_strato: IffiStrato | None = None
+    #: #22: what the IFFI density was divided by (``static.iffi_affidabilita``),
+    #: in (0, 1]; ``None`` when it was not (option off, reliability unknown).
+    iffi_correzione: float | None = Field(default=None, gt=0.0, le=1.0)
 
 
 class EventoPioggia(_Frozen):
@@ -321,6 +439,36 @@ class EventoPioggia(_Frozen):
         return self.ore_non_misurate > 0 or self.bordi_non_misurati
 
 
+class InnescoPioggia(_Frozen):
+    """One rain of the series against the line of that rain (#25).
+
+    When the series carries radar or Merging hours the trigger reads each
+    rain apart: for one rain, the hours of the others are not measured. The
+    line is the Caine curve of the calibration for gauges and model rain
+    (``soglia_fonte="caine"``), the line rainfall-thresholds fitted on that
+    rain otherwise (``"rainfall-thresholds"``, ``choose_threshold``).
+    ``soglia_alpha`` is the line as used: lowered by a recent earthquake and,
+    where no line was fitted on that rain, scaled by ``radar_gauge_factor``.
+    """
+
+    pioggia: RainKind
+    caine_excess: float = Field(..., ge=0.0)
+    soglia_alpha: float = Field(..., gt=0.0)
+    soglia_beta: float
+    soglia_fonte: Literal["caine", "rainfall-thresholds"]
+    #: The area of the line: a macroregion of the calibration, or the area
+    #: rainfall-thresholds resolved (a region, a macroregion, ``italy``).
+    area: str
+    #: Whether the line was fitted on this rain in this area; ``None`` for the
+    #: Caine curve of the calibration, which does not say.
+    soglia_tarata: bool | None = None
+    #: The scale applied to a line fitted on another rain (1 = none).
+    radar_gauge_factor: float = Field(default=1.0, gt=0.0)
+    #: rainfall-thresholds' reasons when the line is not calibrated there.
+    motivi: tuple[str, ...] = ()
+    evento_pioggia: EventoPioggia | None = None
+
+
 class MeteoBreakdown(_Frozen):
     caine_excess: float = Field(..., ge=0.0)
     caine_norm: float = Field(..., ge=0.0, le=1.0)
@@ -346,6 +494,11 @@ class MeteoBreakdown(_Frozen):
     #: placeholders. ``None`` = not recorded (rows written before), which
     #: reads as "no signals", not as "missing".
     segnali: dict[str, bool] | None = None
+    #: #25: each rain of the series against its own line, when the series
+    #: has radar or Merging hours; ``caine_excess`` and ``evento_pioggia``
+    #: above are then those of the rain furthest above its line. ``None`` =
+    #: one rain, read as before.
+    per_pioggia: tuple[InnescoPioggia, ...] | None = None
 
 
 class KinematicBreakdown(_Frozen):
@@ -526,16 +679,21 @@ class ComponentBreakdown(HazardBreakdown):
             "e": self.e,
             "f": self.f,
             "h": self.h,
-            # Senza `ignoti` registrati (#19) le chiavi restano quelle di prima.
+            # Senza `ignoti` registrati (#19), né lo strato IFFI (#22), le
+            # chiavi restano quelle di prima.
             "static_terms": self.static_terms.model_dump(
-                exclude={"ignoti"} if self.static_terms.ignoti is None else None
+                exclude={
+                    campo
+                    for campo in ("ignoti", "strati_ignoti", "iffi_strato", "iffi_correzione")
+                    if getattr(self.static_terms, campo) is None
+                }
             ),
             # Senza l'innesco `cumulata` le chiavi restano quelle di prima;
             # lo stesso per i `segnali` (#19), che le righe nuove portano.
             "meteo_terms": self.meteo_terms.model_dump(
                 exclude={
                     campo
-                    for campo in ("cumulata_norm", "evento_pioggia", "segnali")
+                    for campo in ("cumulata_norm", "evento_pioggia", "segnali", "per_pioggia")
                     if getattr(self.meteo_terms, campo) is None
                 }
             ),
@@ -587,6 +745,12 @@ class ComponentBreakdown(HazardBreakdown):
                     + (" e bordi non misurati" if evento.bordi_non_misurati else "")
                     + ": la cumulata è un minimo"
                 )
+            # #25: a line not fitted on that rain there is said, not hidden.
+            motivi.extend(
+                f"soglia della pioggia {p.pioggia} non tarata su quella pioggia in {p.area}"
+                for p in self.meteo_terms.per_pioggia or ()
+                if p.soglia_tarata is False
+            )
             if self.measured():
                 parti.append(Reliability.of(sum(segnali.values()) / len(segnali), *motivi))
             else:
@@ -598,6 +762,15 @@ class ComponentBreakdown(HazardBreakdown):
                     *(
                         _MOTIVI_SEGNALE["pai"] if t == "pai" else f"{t} ignoto: contato 0"
                         for t in ignoti
+                    ),
+                    # #22: said, not scored: the share stays that of the terms.
+                    *(
+                        (
+                            "inventario IFFI scarso qui: la densità IFFI può dire "
+                            "«poco rilevato», non «stabile»",
+                        )
+                        if self.static_terms.iffi_strato == "thin"
+                        else ()
                     ),
                 )
             )
@@ -616,10 +789,28 @@ class ComponentBreakdown(HazardBreakdown):
         raw = dict(payload)
         meteo = raw.get("meteo_terms")
         if isinstance(meteo, dict) and isinstance(meteo.get("measured_overrides"), list):
-            raw["meteo_terms"] = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
+            meteo = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
+            raw["meteo_terms"] = meteo
+        if isinstance(meteo, dict) and isinstance(meteo.get("per_pioggia"), list):
+            raw["meteo_terms"] = {
+                **meteo,
+                "per_pioggia": tuple(
+                    {**p, "motivi": tuple(p["motivi"])}
+                    if isinstance(p, dict) and isinstance(p.get("motivi"), list)
+                    else p
+                    for p in meteo["per_pioggia"]
+                ),
+            }
         static = raw.get("static_terms")
-        if isinstance(static, dict) and isinstance(static.get("ignoti"), list):
-            raw["static_terms"] = {**static, "ignoti": tuple(static["ignoti"])}
+        if isinstance(static, dict):
+            raw["static_terms"] = {
+                **static,
+                **{
+                    campo: tuple(static[campo])
+                    for campo in ("ignoti", "strati_ignoti")
+                    if isinstance(static.get(campo), list)
+                },
+            }
         return super().from_factors(raw)
 
 
@@ -939,7 +1130,10 @@ class RiskScore(_Frozen, Generic[BreakdownT_co]):  # noqa: UP046
 __all__: Sequence[str] = (
     "LANDSLIDE_FALLBACKS",
     "LANDSLIDE_SIGNALS",
+    "OBSERVED_RAINS",
+    "RADAR_RAINS",
     "SEISMIC_SIGNALS",
+    "STATIC_LAYERS",
     "STATIC_TERMS",
     "AnyHazardBreakdown",
     "BreakdownT_co",
@@ -950,8 +1144,13 @@ __all__: Sequence[str] = (
     "FireWeatherState",
     "FloodBreakdown",
     "HazardBreakdown",
+    "IffiInventario",
+    "IffiStrato",
+    "InnescoPioggia",
     "KinematicBreakdown",
+    "LayerSource",
     "MeteoBreakdown",
+    "RainKind",
     "RainfallSample",
     "RainfallSeries",
     "RiskLevel",
