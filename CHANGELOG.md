@@ -34,6 +34,22 @@ All notable changes to this project are documented here. The format follows
   an estimate). Each joins the fallback part of `affidabilita()` with its
   reason. Flags only: with the default configuration an automatic map now
   lowers the reliability of a score whose number does not change.
+- `limen_core.motion_benchmark` and `benchmarks/egms_motion.py`: whether the
+  as-of motion features of EGMS (`egms_client.asof` before a day,
+  `egms_client.analysis.trend_change` fitted on the series before it) tell
+  the cells of slow landslides from matched cells without one (#42, in part).
+  Cases are the cells inside IFFI polygons of slow movements
+  (`SLOW_MOVEMENTS`: scivolamento, espansione, colamento lento, DGPV; or the
+  velocity classes InSAR follows, `SLOW_VELOCITIES`) and the cells of dated
+  slow landslides; controls are matched by day (`cases.matched_controls`).
+  `benchmark` gives the AUC of each feature with a percentile bootstrap
+  interval (`bootstrap_auc`), overall and by region, EGMS reliability
+  (`reliability_stratum`) and kind of case; `trend_features` refuses a
+  breakpoint on or after the day (a leak). Pure and tested with fakes; the
+  script is the only part that reads the network. Not run yet: the as-of
+  features need the full L3 series, which needs a CLMS key (refused with 403
+  since egms-client#55). Nothing reads the `insar_*` fields.
+
 - `limen_core.backtest`, a backtest harness for every engine (#23). A
   `Sample` is one cell at one instant with the engine's inputs and its strata;
   `label_samples` calls it a case when an event hit its cell within the

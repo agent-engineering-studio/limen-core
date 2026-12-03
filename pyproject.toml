@@ -77,8 +77,8 @@ docs = [
     "zensical>=0.1.0",
     "mkdocstrings[python]>=0.26",
 ]
-# tools/measure_motion_asof.py: the ground motion of EGMS read before each
-# dated landslide.
+# tools/measure_motion_asof.py and benchmarks/egms_motion.py: the ground motion
+# of EGMS read before each dated landslide, and in slow-landslide polygons.
 measure = [
     "egms-client[raster,tables]~=0.13.0",
     "ispra-idrogeo~=0.17.0",
@@ -108,7 +108,7 @@ strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
 files = ["src", "tests"]
-# tools/ needs the `measure` group: it is checked by ruff, not by mypy in CI.
+# tools/ and benchmarks/ need the `measure` group: checked by ruff, not by mypy in CI.
 warn_unused_ignores = true
 warn_redundant_casts = true
 

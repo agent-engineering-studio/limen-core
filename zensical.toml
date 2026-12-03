@@ -17,6 +17,7 @@ nav = [
     { "After a fire" = "api/post_fire.md" },
     { "Two measures side by side" = "api/agreement.md" },
     { "Cases and controls" = "api/cases.md" },
+    { "Ground motion before slow landslides" = "api/motion_benchmark.md" },
     { "How good a warning was" = "api/verification.md" },
     { "A backtest for every engine" = "api/backtest.md" },
     { "Static layers of a cell" = "api/static_layers.md" },
