@@ -33,11 +33,6 @@ All notable changes to this project are documented here. The format follows
   `$DATA_ROOT/egms-client`, then the user cache; the docs and the message of
   `ground_motion_before` say the new name. The readings `ground_motion` and
   `ground_motion_before` are unchanged.
-
-## [0.11.2] - 2026-12-03
-
-### Changed
-
 - `fwi-chain~=2.1` (was `~=2.0`): 2.1.0 adds DC overwintering, counts the days
   skipped inside a chain and is built on limen-common (its one dependency,
   with none of its own). `quantiles`, `percentile` and `node_ceiling`, which
