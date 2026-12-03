@@ -200,7 +200,10 @@ def test_the_flags_do_not_move_the_number(engine: MultiFactorScoringEngine, case
         macroregion=macroregion,
     )
     r = engine.score(bundle)
-    assert (r.score, r.breakdown.m, r.breakdown.h) == _BEFORE[case]
+    # To the last digits a libm can differ in, as in test_missing_inputs.
+    assert (r.score, r.breakdown.m, r.breakdown.h) == pytest.approx(
+        _BEFORE[case], rel=1e-12, abs=1e-15
+    )
 
 
 def test_the_fallbacks_survive_jsonb(engine: MultiFactorScoringEngine) -> None:
