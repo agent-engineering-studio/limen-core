@@ -39,6 +39,7 @@ functions and checked number by number against the code they come from.
 | `limen_core.idrogeo_grounding` | the `source` of an IdroGEO answer, and the numbers of a text that its facts do not support or that are said of the wrong figure (extra `idrogeo`) | the grounding of `ispra-idrogeo`, with Limen's rules for `iffi` |
 | `limen_core.rain_grounding` | the rain numbers of a text that are invented, in the wrong unit or rounded the wrong way | the check of `rainfall-thresholds` |
 | `limen_core.verification` | how good a warning was: AUC, hit rate and false alarms, TSS, CSI, Brier, the cutoff at an alert budget, lead time, and whether an event was warned ahead of the background of its place | any score against any set of events |
+| `limen_core.backtest` | an engine over a period against the events that followed: split by time (train before, test after, never at random), the cutoff chosen on the train at a fixed alert load, the test by lead time and by stratum (IFFI reliability, radar coverage, basin size); events from records already read | `verification`, with the dated landslides of `ispra-idrogeo`, the observed events and masks of `copernicus-ems`, the perimeters of `effis-client` and the detections of `firms-client` |
 
 ```python
 from datetime import UTC, datetime
@@ -152,7 +153,7 @@ by side, and where a moved module and a rewritten one say the same thing
 
 Done: the engines (`models`, `scoring`, `cascades`), the joins `landslide`,
 `wildfire`, `flood`, `seismic`, `post_fire`, `agreement`, `cases` with
-the measure of ground motion before a landslide, `verification`, and,
+the measure of ground motion before a landslide, `verification`, `backtest`, and,
 moved from Limen's briefing, `iffi`, `idrogeo_grounding` and `rain_grounding`.
 
 Next:
