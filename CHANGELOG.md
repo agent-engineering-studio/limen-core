@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-03
+
+### Added
+
+- `model_rain`, a reading of `limen_core.evidence` through
+  [icon2i](https://github.com/agent-engineering-studio/icon2i) `~=0.1.0` (in
+  the `evidence` extra): the rain the weather model ICON-2I of the Agenzia
+  ItaliaMeteo forecasts at a cell for the `hours` (24) after the time of the
+  assessment, from the newest run on MeteoHub: the total, the wettest hour and
+  when, the run, `"kind": "forecast"`. `total_mm` is `None` when the run covers
+  none of the hours or the cell is outside its grid, never 0; a dry day has no
+  wettest hour. The run is downloaded once (about 80 MB, no key) and shared by
+  the cells of a call. `DEFAULT_PLAN` asks it for the first three cells of
+  `landslide` and `flood`, next to `radar_rain`: the rain that fell, and the
+  rain to come.
+
+### Changed
+
+- `dpc-radar[facts]~=0.9.0` (was `~=0.8.0`), extra `evidence`: 0.9.0 moves
+  onto `limen-common` (shared retry policy with `Retry-After` and a 30 s cap,
+  `DPC_RADAR_DATA_DIR`), says which hours of the «Merging» archive were
+  imputed (`hourly_series`) and dates the bias map. `Facts.rain_at` and
+  `storm_now`, which the readings use, are unchanged.
+
 ## [0.13.2] - 2026-12-03
 
 ### Changed

@@ -427,16 +427,17 @@ wheels = [
 
 [[package]]
 name = "dpc-radar"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
+    { name = "limen-common", extra = ["http"] },
     { name = "numpy" },
     { name = "rasterio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d8/b6/f4b3c69f496595e7a28e0730f52e0f54fc4919b193368f00ea98e21b9ff2/dpc_radar-0.8.0.tar.gz", hash = "sha256:e24847970c2a2e9cc277cb55f7989de43e5d2a20030e77032c8411b01471aad9", size = 2562846, upload-time = "2026-12-01T18:08:48.909Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1a/93/8319541c7a0f4941b9c3fa49a9748d3eb8d3cdfbd7ed06488e45453226ff/dpc_radar-0.9.0.tar.gz", hash = "sha256:15a18fbb4a8b51bc5a2fb1546af92ba6c001d91179e39adda7b1c0435ee0d64e", size = 2565627, upload-time = "2026-12-03T10:38:46.07Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/53/cd057e179c1315ce797577b82fa9be8fa0161a430c07a559b28acb9bf1f4/dpc_radar-0.8.0-py3-none-any.whl", hash = "sha256:2b2609748257436b3089529d7b7b111c21ad032f03aef1868f3bd9219ceb1615", size = 2543596, upload-time = "2026-12-01T18:08:47.355Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/06/f7af9bf9c868c2e894a0ec9f794604ce389942d8fae3f13637b509bff110/dpc_radar-0.9.0-py3-none-any.whl", hash = "sha256:b3ca7f0f5b95bacc7104fd2937ba71934f5551c1b91231abe718d88ee94d2fc2", size = 2546082, upload-time = "2026-12-03T10:38:44.25Z" },
 ]
 
 [package.optional-dependencies]
@@ -578,6 +579,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/9a/d5/b4d2c4d397b7c0222635cd069098f232fb5cba31f6749e77b339e263b52c/httpx-0.29.0.tar.gz", hash = "sha256:700928ee6c1f4213795e67c47eba8f8553639069fea89199f71d654e38edc593", size = 141642, upload-time = "2026-11-26T15:58:37.028Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/82/c6/dddba524648da23345e446e6413530474e19e44122dba752d34ae7c4ae57/httpx-0.29.0-py3-none-any.whl", hash = "sha256:6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1", size = 73532, upload-time = "2026-11-26T15:58:35.703Z" },
+]
+
+[[package]]
+name = "icon2i"
+version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "limen-common", extra = ["http"] },
+    { name = "numpy" },
+    { name = "rasterio" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5b/ef/372078703b960edf604fcefa8efcdd89f6ce5aa71eacc9fba088d3222a5f/icon2i-0.1.1.tar.gz", hash = "sha256:7eb1b211fef6fa4233047e40419b1da20ffab96cec7e811d590c26b0b58d41bf", size = 24685, upload-time = "2026-12-03T11:09:40.134Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5b/c2/47d5b05ab7513efc96e69358b6e5c15303b5835e4751be59f59c099e48ab/icon2i-0.1.1-py3-none-any.whl", hash = "sha256:70e4631f461ca8a140ba018532f79c9d1b8f7cb9ffb6b04e00757e7db2d2d752", size = 20851, upload-time = "2026-12-03T11:09:38.491Z" },
 ]
 
 [[package]]
@@ -771,7 +787,7 @@ http = [
 
 [[package]]
 name = "limen-core"
-version = "0.13.2"
+version = "0.14.0"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -789,6 +805,7 @@ evidence = [
     { name = "firms-client" },
     { name = "glofas-ewds" },
     { name = "httpx" },
+    { name = "icon2i" },
     { name = "imageserver-export" },
     { name = "ingv-shakemap" },
     { name = "ispra-idrogeo" },
@@ -821,13 +838,14 @@ measure = [
 [package.metadata]
 requires-dist = [
     { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.14.0" },
-    { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.8.0" },
+    { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.9.0" },
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.13.0" },
     { name = "fwi-chain", specifier = "~=2.1" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
+    { name = "icon2i", marker = "extra == 'evidence'", specifier = "~=0.1.0" },
     { name = "imageserver-export", marker = "extra == 'evidence'", specifier = "~=0.4.0" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },

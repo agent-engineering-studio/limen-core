@@ -42,6 +42,11 @@ that needs what this machine does not have (a key, a filled store) raises
   ``flood_water_over_place`` need nothing: Rapid Mapping is public.
 * ``land_cover`` needs nothing: the EEA serves the Copernicus Land layers
   openly (imageserver-export). It reads a small box at 20 m, a few kB.
+* ``model_rain`` needs no key: the newest run of ICON-2I (icon2i), open data
+  of the Agenzia ItaliaMeteo on MeteoHub. The first reading of a run downloads
+  its ``TOT_PREC`` file once, about 80 MB (kept in ``ICON2I_DATA_DIR``, else
+  ``$DATA_ROOT/icon2i``), which a short timeout may not allow; the cells of
+  one call share it.
 
 **Readings for one question.** Three readings answer a question an agent asks
 by name rather than a step of a plan: :func:`ground_motion_before` (a dated
@@ -188,6 +193,22 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
 
         return Explorer()
 
+    def icon2i() -> Any:
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def newest_run() -> Any:
+            # One download a run, shared by every cell of the call: Clients locks the name.
+            from icon2i import MeteoHub, Run
+
+            async with MeteoHub() as hub:
+                found = await hub.newest()
+            if found is None:
+                raise SourceNotConfiguredError("MeteoHub lists no run of ICON-2I with TOT_PREC")
+            yield await asyncio.to_thread(Run, found)
+
+        return newest_run()
+
     def egms_tables() -> Any:
         from contextlib import nullcontext
 
@@ -205,6 +226,7 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
         "egms": egms,
         "egms_tables": egms_tables,
         "imageserver": imageserver,
+        "icon2i": icon2i,
     }
 
 
@@ -646,6 +668,39 @@ async def _land_cover(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
     return args, answer
 
 
+async def _model_rain(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    """The rain the weather model ICON-2I forecasts at the cell for the ``hours`` after ``ask.at``.
+
+    From the newest run on MeteoHub, hour by hour from the full hour of
+    ``ask.at``: the total, the wettest hour and when. A forecast, not a
+    measure. ``total_mm`` is ``None`` when the run covers none of the hours,
+    or the cell is outside its grid: not said, never 0. ``hours_covered`` says
+    how many of the hours the run reaches (a run starts at 00 or 12 UTC and
+    goes 72 hours ahead).
+    """
+    cell = _cell(ask)
+    hours = int(ask.params.get("hours", 24))
+    start = ask.at.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    args = {"lon": cell.lon, "lat": cell.lat, "hours": hours, "from": start.isoformat()}
+    run = await clients.get("icon2i")
+    rows = await asyncio.to_thread(
+        run.hourly, [(cell.lon, cell.lat)], start, start + timedelta(hours=hours)
+    )
+    values = [(t, v[0]) for t, v in rows.items() if v[0] is not None]
+    wettest = max(values, key=lambda tv: tv[1], default=None)
+    # A dry day has no wettest hour: below a twentieth of a mm it is rounding.
+    when = None if wettest is None or wettest[1] < 0.05 else wettest[0].isoformat()
+    return args, {
+        "model": "ICON-2I",
+        "run": run.start.isoformat(),
+        "hours_covered": len(values),
+        "total_mm": round(sum(v for _, v in values), 1) if values else None,
+        "max_hour_mm": None if wettest is None else round(wettest[1], 1),
+        "max_hour_at": when,
+        "kind": "forecast",
+    }
+
+
 def circle(lon: float, lat: float, radius_km: float, *, sides: int = 64) -> dict[str, Any]:
     """A GeoJSON Polygon (lon/lat) of ``sides`` vertices about ``radius_km`` around a point.
 
@@ -708,6 +763,7 @@ _DPC = "Dipartimento della Protezione Civile, CC BY-SA 4.0"
 _EMS = "Contains modified Copernicus Emergency Management Service information, © European Union"
 _EGMS = "EGMS, © European Union, Copernicus Land Monitoring Service"
 _CLMS = "© European Union, Copernicus Land Monitoring Service, European Environment Agency (EEA)"
+_ICON2I = "Agenzia ItaliaMeteo, ICON-2I, CC BY 4.0"
 
 #: Every reading this module knows, by name.
 READINGS: dict[str, Reading] = {
@@ -731,12 +787,15 @@ READINGS: dict[str, Reading] = {
     "ground_motion": Reading("egms_client", _EGMS, True, _ground_motion),
     "ground_motion_before": Reading("egms_client", _EGMS, True, _ground_motion_before),
     "land_cover": Reading("imageserver_export", _CLMS, True, _land_cover),
+    "model_rain": Reading("icon2i", _ICON2I, True, _model_rain),
 }
 
 #: What each hazard asks: ``(reading, cells, params)``; ``cells`` 0 is the whole area.
 DEFAULT_PLAN: dict[str, list[tuple[str, int, dict[str, Any]]]] = {
     "landslide": [
         ("radar_rain", 3, {"hours": 24}),
+        # The rain to come: one ICON-2I run (about 80 MB, once a run) for every cell.
+        ("model_rain", 3, {"hours": 24}),
         ("landslides_near", 3, {"radius_m": 1000, "limit": 5}),
         # Each ShakeMap read weighs 5-18 MB: one cell, two earthquakes.
         ("earthquakes", 1, {"days": 30, "min_magnitude": 4.0, "within_km": 50, "limit": 2}),
@@ -745,6 +804,7 @@ DEFAULT_PLAN: dict[str, list[tuple[str, int, dict[str, Any]]]] = {
     ],
     "flood": [
         ("radar_rain", 3, {"hours": 24}),
+        ("model_rain", 3, {"hours": 24}),
         ("radar_storms", 0, {}),
         # Read from the GloFAS store on disk: no network.
         ("river_discharge", 3, {"within_km": 10}),

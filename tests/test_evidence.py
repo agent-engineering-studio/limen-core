@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 
 import pytest
@@ -37,6 +37,9 @@ def test_plan_takes_the_first_cells_and_the_area() -> None:
         ("radar_rain", "a"),
         ("radar_rain", "b"),
         ("radar_rain", "c"),
+        ("model_rain", "a"),
+        ("model_rain", "b"),
+        ("model_rain", "c"),
         ("radar_storms", None),
         ("river_discharge", "a"),
         ("river_discharge", "b"),
@@ -52,6 +55,7 @@ def test_plan_takes_the_first_cells_and_the_area() -> None:
 def test_area_readings_need_a_box_and_unknown_hazards_ask_nothing() -> None:
     assert [a.reading for a in plan("flood", CELLS[:1], at=AT)] == [
         "radar_rain",
+        "model_rain",
         "river_discharge",
         "land_cover",
     ]
@@ -273,6 +277,10 @@ def test_the_readings_match_the_libraries_signatures() -> None:
     from imageserver_export import Explorer
 
     has(Explorer.area_summary, "service", "bbox", "res", "valid_range")
+    from icon2i import MeteoHub, Run
+
+    has(Run.hourly, "points", "start", "end")
+    has(MeteoHub.newest, "variable", "folder", "keep")
 
 
 async def test_a_point_reading_without_a_cell_is_left_out() -> None:
@@ -313,6 +321,7 @@ def test_default_factories_build_the_libraries_clients(
         "egms",
         "egms_tables",
         "imageserver",
+        "icon2i",
     }
     for name, build in made.items():
         if name == "egms":
@@ -731,3 +740,82 @@ async def test_land_cover_reads_a_box_around_the_cell_with_its_edition() -> None
     assert west < 9.19 < east and south < 45.46 < north
     assert abs((north - south) * 111_195 - 1000) < 5  # 2 x 500 m
     assert (small[3] - small[1]) < (north - south)
+
+
+class _Run:
+    """Stands for icon2i's Run: the rain of every hour at points, from a run of 00 UTC."""
+
+    def __init__(self) -> None:
+        from datetime import datetime as dt
+
+        self.start = dt(2026, 12, 3, 0, tzinfo=UTC)
+        self.asked: list[tuple[list[tuple[float, float]], Any, Any]] = []
+
+    def hourly(self, points: list[tuple[float, float]], start: Any, end: Any) -> dict[Any, Any]:
+        self.asked.append((points, start, end))
+        if points[0][0] > 30:  # outside the grid
+            return {start + timedelta(hours=k): [None] for k in range(1, 4)}
+        if points[0][0] < 10:  # a dry place: crumbs of rounding
+            return {start + timedelta(hours=k): [0.0001 * k] for k in range(1, 4)}
+        return {start + timedelta(hours=k): [mm] for k, mm in enumerate([0.0, 2.5, 7.25, 1.0], 1)}
+
+
+async def test_model_rain_sums_the_hours_after_the_time_of_the_assessment() -> None:
+    from contextlib import asynccontextmanager
+
+    run = _Run()
+
+    @asynccontextmanager
+    async def opened() -> Any:
+        yield run
+
+    cell = Cell("m", 15.29, 37.08)
+    asks = [
+        Ask("model_rain", AT, {"hours": 4}, cell=cell),
+        Ask("model_rain", AT, {}, cell=Cell("far", 40.0, 10.0)),
+    ]
+    async with _clients(icon2i=opened) as clients:
+        here, far = await gather(asks, clients=clients)
+    start = AT.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    assert here.source == "icon2i" and "ItaliaMeteo" in here.attribution
+    assert here.arguments == {"lon": 15.29, "lat": 37.08, "hours": 4, "from": start.isoformat()}
+    assert here.answer == {
+        "model": "ICON-2I",
+        "run": "2026-12-03T00:00:00+00:00",
+        "hours_covered": 4,
+        "total_mm": 10.8,
+        "max_hour_mm": 7.2,
+        "max_hour_at": (start + timedelta(hours=3)).isoformat(),
+        "kind": "forecast",
+    }
+    assert run.asked[0][2] - run.asked[0][1] == timedelta(hours=4)
+    # Outside the grid: not said, never 0.
+    assert far.answer["total_mm"] is None and far.answer["hours_covered"] == 0
+    assert far.answer["max_hour_at"] is None
+
+
+async def test_a_dry_day_has_no_wettest_hour() -> None:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def opened() -> Any:
+        yield _Run()
+
+    async with _clients(icon2i=opened) as clients:
+        (dry,) = await gather(
+            [Ask("model_rain", AT, {}, cell=Cell("g", 8.9, 44.4))], clients=clients
+        )
+    assert dry.answer["total_mm"] == 0.0 and dry.answer["max_hour_at"] is None
+
+
+async def test_model_rain_without_a_run_is_left_out() -> None:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def none() -> Any:
+        raise ev.SourceNotConfiguredError("MeteoHub lists no run of ICON-2I with TOT_PREC")
+        yield  # pragma: no cover
+
+    async with _clients(icon2i=none) as clients:
+        found = await gather([Ask("model_rain", AT, {}, cell=CELLS[0])], clients=clients)
+    assert found == []
