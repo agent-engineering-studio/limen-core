@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Measured-sensor overrides normalise each reading against its own scale
+  (#20), declared with its unit in a new optional `sensor_scales` block of
+  `landslide.yaml`:
+  - **Rain** (`sensor.rainfall_mm`, `unit: mm`): the reading of one bucket of
+    `bucket_hours` (1, the `sensor_features_hourly` bucket) is read as an event
+    of that duration and compared with the cell's Caine curve
+    (`caine.macroregions`, ITALICA T5, with the post-earthquake reduction),
+    exactly like the modelled rain. Before, it was divided by `min_event_mm`
+    and saturated at 2 mm. **Behaviour change**, `caine_norm` for a 1-hour
+    reading on `italy_default` (α 7.193 mm/h): 2 mm 1.0 → 0.0, 20 mm
+    1.0 → 0.444, 80 mm 1.0 → 1.0 (1.05 decades over the curve).
+  - **Pore pressure** (`sensor.pore_pressure_kpa`, `unit: kPa`): divided by
+    `scale_kpa`, no longer by `api.sigmoid_sigma_mm` (a millimetre of rain).
+    `scale_kpa: 60` is the number the engine already used, kept so scores do
+    not move (5 kPa 0.083, 50 kPa 0.833, before and after) and marked **to
+    calibrate**: it has no source. A change to σ_API no longer moves it.
+  - Without `sensor_scales` the engine keeps the old arithmetic: a calibration
+    folder must add the block to get the fix.
+- The two `0.8` of the kinematic component (K under the Fukuzono
+  inverse-velocity alarm, and the floor of K under hard escalation) are
+  `kinematic.inverse_velocity_boost` and `kinematic.hard_escalation_floor`,
+  defaulting to 0.8: no score moves. Marked **to calibrate** in the YAML: no
+  source supports 0.8.
+
 ## [0.14.0] - 2026-12-03
 
 ### Added
