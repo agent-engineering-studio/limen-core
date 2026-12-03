@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-03
+
+### Changed
+
+- `firms-client~=0.13.0` (was `~=0.12.0`) in the `evidence` extra. The
+  `fires_in_area` reading calls `firms_client.answers.fires_in_area` as
+  before: its signature did not change. What changes underneath, from the
+  firms-client 0.13.0 changelog: `select()` drops detections within 8 km of
+  an active volcano (Etna and Stromboli in Italy), so the fires and events
+  near them are fewer; the crop-burning rules are new defaults, validated
+  against EFFIS burnt areas; the MAP_KEY never appears in a message or a log.
+
 ## [0.13.0] - 2026-12-03
 
 ### Added
