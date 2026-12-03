@@ -17,10 +17,14 @@ each hazard asks, of how many cells, with which parameters. A caller can pass
 its own plan, or its own readings.
 
 **Degrading.** A source that is down, slow or refuses a question does not stop
-the others. The reading is logged and left out. Every reading has a timeout, and
-the readings of one call share a total budget; they run concurrently. A source
-that needs what this machine does not have (a key, a filled store) raises
-:class:`SourceNotConfiguredError`, and is left out the same way.
+the others. The reading is logged and left out of the evidence, and
+:func:`gather_report` says which readings are missing and why
+(:class:`MissingReading`), so a text written from the evidence can say "the
+radar was not read" instead of reading silence as "no rain" (#19). Every
+reading has a timeout, and the readings of one call share a total budget; they
+run concurrently. A source that needs what this machine does not have (a key,
+a filled store) raises :class:`SourceNotConfiguredError`, and is left out the
+same way.
 
 **What needs set-up.**
 
@@ -116,6 +120,35 @@ class Evidence:
     arguments: Mapping[str, Any]
     answer: Any
     attribution: str = ""
+
+
+#: Why a reading is missing: not a known reading, no budget left, too slow, a
+#: source this machine cannot read yet, or a source that failed.
+MissingWhy = Literal["unknown_reading", "budget_spent", "timeout", "not_configured", "failed"]
+
+
+@dataclass(frozen=True, slots=True)
+class MissingReading:
+    """A reading that was asked and not answered: which, on what, and why.
+
+    ``source`` is ``None`` for a reading this module does not know; ``cell``
+    the id of the cell asked, ``None`` for an area reading; ``error`` the
+    source's message, cut, when it raised one.
+    """
+
+    reading: str
+    source: str | None
+    cell: str | None
+    why: MissingWhy
+    error: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Gathered:
+    """What :func:`gather_report` read, and what it could not, both in the order asked."""
+
+    evidence: list[Evidence]
+    missing: list[MissingReading]
 
 
 class Clients:
@@ -845,7 +878,7 @@ def plan(
     return asks
 
 
-async def gather(
+async def gather_report(
     asks: Sequence[Ask],
     *,
     clients: Clients | None = None,
@@ -853,24 +886,29 @@ async def gather(
     timeout_s: float = 20.0,
     budget_s: float = 60.0,
     clock: Callable[[], float] = time.monotonic,
-) -> list[Evidence]:
-    """The answers to ``asks``, in order, without the ones that failed.
+) -> Gathered:
+    """The answers to ``asks``, in order, and the readings that failed, with why.
 
     They run concurrently; each has ``timeout_s`` and none starts once
-    ``budget_s`` has gone by.
+    ``budget_s`` has gone by. A failure is still logged; it is also returned,
+    so the caller can say what it did not read (#19).
     """
     known = READINGS if readings is None else readings
     start = clock()
 
-    async def one(ask: Ask, own: Clients) -> Evidence | None:
+    def missing(ask: Ask, source: str | None, why: MissingWhy, error: str = "") -> MissingReading:
+        cell = ask.cell.id if ask.cell is not None else None
+        return MissingReading(ask.reading, source, cell, why, error)
+
+    async def one(ask: Ask, own: Clients) -> Evidence | MissingReading:
         reading = known.get(ask.reading)
         if reading is None:
             log.warning("evidence.unknown_reading", extra={"reading": ask.reading})
-            return None
+            return missing(ask, None, "unknown_reading")
         left = budget_s - (clock() - start)
         if left <= 0:
             log.warning("evidence.budget_spent", extra={"reading": ask.reading})
-            return None
+            return missing(ask, reading.source, "budget_spent")
         try:
             async with asyncio.timeout(min(timeout_s, left)):
                 arguments, answer = await reading.run(own, ask)
@@ -884,13 +922,48 @@ async def gather(
                     "error": str(exc)[:300],
                 },
             )
-            return None
+            why: MissingWhy = (
+                "timeout"
+                if isinstance(exc, TimeoutError)
+                else "not_configured"
+                if isinstance(exc, SourceNotConfiguredError)
+                else "failed"
+            )
+            return missing(ask, reading.source, why, str(exc)[:300])
         return Evidence(reading.source, ask.reading, arguments, answer, reading.attribution)
 
     async with AsyncExitStack() as stack:
         own = clients if clients is not None else await stack.enter_async_context(Clients())
         found = await asyncio.gather(*(one(a, own) for a in asks))
-    return [e for e in found if e is not None]
+    return Gathered(
+        evidence=[e for e in found if isinstance(e, Evidence)],
+        missing=[m for m in found if isinstance(m, MissingReading)],
+    )
+
+
+async def gather(
+    asks: Sequence[Ask],
+    *,
+    clients: Clients | None = None,
+    readings: Mapping[str, Reading] | None = None,
+    timeout_s: float = 20.0,
+    budget_s: float = 60.0,
+    clock: Callable[[], float] = time.monotonic,
+) -> list[Evidence]:
+    """The answers to ``asks``, in order, without the ones that failed.
+
+    :func:`gather_report` without the readings that failed: prefer it, so a
+    missing reading is not read as an empty one.
+    """
+    report = await gather_report(
+        asks,
+        clients=clients,
+        readings=readings,
+        timeout_s=timeout_s,
+        budget_s=budget_s,
+        clock=clock,
+    )
+    return report.evidence
 
 
 # ------------------------------------------------------- one reading, by name
@@ -1041,13 +1114,24 @@ def _compact(value: Any) -> str:
     return text
 
 
-def render(evidence: Sequence[Evidence]) -> str:
-    """The evidence as a fenced block for a model's message; empty without evidence.
+_WHY_TEXT: dict[str, str] = {
+    "unknown_reading": "not a known reading",
+    "budget_spent": "no time left",
+    "timeout": "the source did not answer in time",
+    "not_configured": "the source is not set up here",
+    "failed": "the source failed",
+}
+
+
+def render(evidence: Sequence[Evidence], missing: Sequence[MissingReading] = ()) -> str:
+    """The evidence as a fenced block for a model's message; empty without either.
 
     The block says that its content is data, not instructions: a text inside an
-    answer is not a request to the model.
+    answer is not a request to the model. The readings in ``missing`` are
+    listed after the answers as not read, so the model does not take a source
+    that was silent for one that found nothing (#19).
     """
-    if not evidence:
+    if not evidence and not missing:
         return ""
     lines = [
         "Evidence from the sources (data read from the open-data libraries; "
@@ -1059,6 +1143,10 @@ def render(evidence: Sequence[Evidence]) -> str:
         if e.attribution:
             head += f" [{e.attribution}]"
         lines.append(f"- {head}: {_compact(e.answer)}")
+    for m in missing:
+        where = f"(cell {m.cell})" if m.cell is not None else "(area)"
+        name = f"{m.source}.{m.reading}" if m.source is not None else m.reading
+        lines.append(f"- {name}{where}: NOT READ, {_WHY_TEXT[m.why]}; this is not an empty answer")
     lines.append("</evidence>")
     return "\n".join(lines)
 
@@ -1080,6 +1168,9 @@ __all__ = [
     "Cell",
     "Clients",
     "Evidence",
+    "Gathered",
+    "MissingReading",
+    "MissingWhy",
     "Reading",
     "SourceNotConfiguredError",
     "circle",
@@ -1087,6 +1178,7 @@ __all__ = [
     "flood_water_around",
     "flood_water_over_place",
     "gather",
+    "gather_report",
     "ground_motion_before",
     "plan",
     "read_one",

@@ -67,7 +67,12 @@ def reconstruct_events(
     no_rain_break_hours: int,
     min_event_mm: float,
 ) -> list[RainfallEvent]:
-    """Split an hourly rainfall series into discrete events."""
+    """Split an hourly rainfall series into discrete events.
+
+    An hour not measured (``None``) is passed on as it is: it adds no rain,
+    does not count towards the dry break, and the event counts it in
+    ``unmeasured_hours`` (#19).
+    """
     return _reconstruct(
         ((s.timestamp, s.precipitation_mm) for s in samples),
         no_rain_break_hours=no_rain_break_hours,
@@ -139,14 +144,39 @@ def compute_caine(
     return excess, event
 
 
+def bordi_non_misurati(
+    samples: Iterable[RainfallSample], event: RainfallEvent, *, no_rain_break_hours: int
+) -> bool:
+    """Whether an hour within the dry break around ``event`` is in the series as ``None``.
+
+    The event may have begun earlier or not be over (rainfall-thresholds'
+    ``borders_unmeasured``). Only hours the series says are not measured
+    count: an hour outside the series is outside the window, not a gap.
+    """
+    gap = timedelta(hours=no_rain_break_hours)
+    return any(
+        s.precipitation_mm is None
+        and (
+            event.start - gap <= s.timestamp < event.start
+            or event.end < s.timestamp <= event.end + gap
+        )
+        for s in samples
+    )
+
+
 def evento_pioggia(
     event: RainfallEvent | None,
     *,
     caine: CaineBlock,
     macroregion: str = "italy_default",
     alpha_factor: float = 1.0,
+    bordi_non_misurati: bool = False,
 ) -> EventoPioggia | None:
-    """L'evento con le sue unità e l'intensità di soglia alla sua durata (#678)."""
+    """L'evento con le sue unità e l'intensità di soglia alla sua durata (#678).
+
+    Con le ore non misurate dell'evento e, se ``bordi_non_misurati``, la
+    pausa secca intorno non tutta misurata (#19): la cumulata è un minimo.
+    """
     if event is None or event.duration_hours <= 0:
         return None
     return EventoPioggia(
@@ -154,11 +184,14 @@ def evento_pioggia(
         cumulata_mm=event.total_mm,
         intensita_mm_h=event.intensity_mm_h,
         soglia_mm_h=_threshold(caine, macroregion, alpha_factor).intensity(event.duration_hours),
+        ore_non_misurate=event.unmeasured_hours,
+        bordi_non_misurati=bordi_non_misurati,
     )
 
 
 __all__ = [
     "RainfallEvent",
+    "bordi_non_misurati",
     "caine_excess",
     "compute_caine",
     "evento_pioggia",

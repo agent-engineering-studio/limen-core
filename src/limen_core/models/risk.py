@@ -18,6 +18,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Generic, Literal, Self, TypeVar
 
+from limen_common import Reliability, weakest
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from limen_core.models.hazard import HazardType
@@ -109,10 +110,17 @@ class StaticFactors(_Frozen):
 
 
 class RainfallSample(_Frozen):
-    """One hourly rainfall observation (mm)."""
+    """One hourly rainfall observation (mm).
+
+    ``precipitation_mm`` is ``None`` when the hour was **not measured** (a
+    missing radar frame, a station that did not report): not measured is not
+    dry (#19). The event reconstruction keeps such an hour inside the event,
+    as rainfall-thresholds does, and the event then says its total is a lower
+    bound.
+    """
 
     timestamp: datetime
-    precipitation_mm: float = Field(..., ge=0.0)
+    precipitation_mm: float | None = Field(..., ge=0.0)
 
 
 class RainfallSeries(_Frozen):
@@ -122,7 +130,20 @@ class RainfallSeries(_Frozen):
 
     @property
     def total_mm(self) -> float:
-        return float(sum(s.precipitation_mm for s in self.samples))
+        """The rain measured: the hours not measured add nothing (a lower bound)."""
+        return float(
+            sum(s.precipitation_mm for s in self.samples if s.precipitation_mm is not None)
+        )
+
+    @property
+    def measured(self) -> bool:
+        """Whether at least one hour was measured: an empty series is a rain not read."""
+        return any(s.precipitation_mm is not None for s in self.samples)
+
+    @property
+    def unmeasured_hours(self) -> int:
+        """The hours in the series that were not measured."""
+        return sum(1 for s in self.samples if s.precipitation_mm is None)
 
 
 class SeismicHistoryEvent(_Frozen):
@@ -215,12 +236,24 @@ class CellFeatureBundle(_Frozen):
 # ---------------------------------------------------------------------------
 # Outputs
 # ---------------------------------------------------------------------------
+#: The static terms of the landslide engine, by the name ``StaticBreakdown`` gives them.
+STATIC_TERMS: tuple[str, ...] = ("susc_ispra", "iffi_density", "slope", "pai", "litho_weight")
+
+#: The day's landslide inputs, by the id :meth:`ComponentBreakdown.segnali` gives them.
+LANDSLIDE_SIGNALS: tuple[str, ...] = ("pioggia", "api", "umidita_suolo")
+
+
 class StaticBreakdown(_Frozen):
     susc_ispra: float = Field(..., ge=0.0, le=1.0)
     iffi_density: float = Field(..., ge=0.0, le=1.0)
     slope: float = Field(..., ge=0.0, le=1.0)
     pai: float = Field(..., ge=0.0, le=1.0)
     litho_weight: float = Field(..., ge=0.0, le=1.0)
+    #: The terms whose input the cell does not have (#19), by name in
+    #: :data:`STATIC_TERMS`. Their number above is still 0, as it was, so the
+    #: score does not move; this says that the 0 is "unknown", not "measured
+    #: low". ``None`` = not recorded (rows written before), ``()`` = all known.
+    ignoti: tuple[str, ...] | None = None
 
 
 class EventoPioggia(_Frozen):
@@ -235,6 +268,22 @@ class EventoPioggia(_Frozen):
     cumulata_mm: float = Field(..., ge=0.0)
     intensita_mm_h: float = Field(..., ge=0.0)
     soglia_mm_h: float = Field(..., ge=0.0)
+    #: Hours inside the event that were not measured (#19): ``cumulata_mm``
+    #: is then what was measured, a lower bound.
+    ore_non_misurate: int = Field(default=0, ge=0)
+    #: An hour within the dry break before or after the event was not
+    #: measured: the event may have begun earlier or not be over.
+    bordi_non_misurati: bool = False
+
+    @property
+    def al_minimo(self) -> bool:
+        """``True`` when the rain of the event is a lower bound of the real one.
+
+        rainfall-thresholds' ``EventAssessment.at_least``, with the borders
+        read only where the series says ``None``: an hour outside the series
+        is outside the window the engine was given, not a gap in it.
+        """
+        return self.ore_non_misurate > 0 or self.bordi_non_misurati
 
 
 class MeteoBreakdown(_Frozen):
@@ -253,6 +302,12 @@ class MeteoBreakdown(_Frozen):
     # V1.5: which inputs came from in-situ sensors (vs Open-Meteo).
     # Empty tuple on the pure V1 path.
     measured_overrides: tuple[str, ...] = ()
+    #: Which of the day's inputs arrived, by id in :data:`LANDSLIDE_SIGNALS`
+    #: (#19). A missing rain series leaves ``caine_norm`` at 0, a missing API
+    #: or soil moisture leaves its factor at the neutral 0.5: the numbers do
+    #: not change, this says they are placeholders. ``None`` = not recorded
+    #: (rows written before), which reads as "no signals", not as "missing".
+    segnali: dict[str, bool] | None = None
 
 
 class KinematicBreakdown(_Frozen):
@@ -349,10 +404,26 @@ class HazardBreakdown(_Frozen):
         is measured, but on half of what the engine can read. Static inputs
         are not here -- whether a layer is loaded is a property of the cell,
         not of the run, and ``core/dati_di_base.py`` already says it. The
-        default is no signals: the landslide breakdown does not record
-        whether its weather arrived.
+        default is no signals; the landslide breakdown records its own
+        since #19 (rows written before have none).
         """
         return {}
+
+    def affidabilita(self) -> Reliability | None:
+        """How far to trust the score, as a ``limen_common.Reliability`` (#19).
+
+        The score is the share of :meth:`segnali` that arrived, the reasons
+        name the ones that did not; not measured when :meth:`measured` is
+        false. ``None`` when the breakdown records no signals (a row written
+        before they were recorded): "not known" is not "fully trusted".
+        """
+        segnali = self.segnali()
+        if not segnali:
+            return None
+        mancanti = tuple(f"{nome} non arrivato" for nome, ok in segnali.items() if not ok)
+        if not self.measured():
+            return Reliability.not_measured(*mancanti)
+        return Reliability.of(sum(segnali.values()) / len(segnali), *mancanti)
 
     @classmethod
     def from_factors(cls, payload: dict[str, Any]) -> Self:
@@ -417,12 +488,16 @@ class ComponentBreakdown(HazardBreakdown):
             "e": self.e,
             "f": self.f,
             "h": self.h,
-            "static_terms": self.static_terms.model_dump(),
-            # Senza l'innesco `cumulata` le chiavi restano quelle di prima.
+            # Senza `ignoti` registrati (#19) le chiavi restano quelle di prima.
+            "static_terms": self.static_terms.model_dump(
+                exclude={"ignoti"} if self.static_terms.ignoti is None else None
+            ),
+            # Senza l'innesco `cumulata` le chiavi restano quelle di prima;
+            # lo stesso per i `segnali` (#19), che le righe nuove portano.
             "meteo_terms": self.meteo_terms.model_dump(
                 exclude={
                     campo
-                    for campo in ("cumulata_norm", "evento_pioggia")
+                    for campo in ("cumulata_norm", "evento_pioggia", "segnali")
                     if getattr(self.meteo_terms, campo) is None
                 }
             ),
@@ -430,6 +505,75 @@ class ComponentBreakdown(HazardBreakdown):
 
     def predisposition(self) -> float:
         return self.s
+
+    def measured(self) -> bool:
+        # The rain is the trigger: without it ``caine_norm`` is 0 and the
+        # score is the terrain's alone, which on a map reads as "dry day".
+        # API and soil moisture missing lower the reliability but do not make
+        # the score unmeasured. A row that did not record its signals is
+        # measured: retro-marking it would be inventing in reverse (#143).
+        segnali = self.meteo_terms.segnali
+        return True if segnali is None else segnali.get("pioggia", True)
+
+    def segnali(self) -> dict[str, bool]:
+        return dict(self.meteo_terms.segnali) if self.meteo_terms.segnali is not None else {}
+
+    def affidabilita(self) -> Reliability | None:
+        """The day's signals and the static terms, joined with ``weakest``.
+
+        Two parts: the dynamic one (not measured without rain; otherwise the
+        share of :meth:`segnali` that arrived) and the static one (the share
+        of :data:`STATIC_TERMS` the cell has). A rain event whose total is a
+        lower bound keeps its score and says so in the reasons.
+        """
+        segnali = self.segnali()
+        ignoti = self.static_terms.ignoti
+        if not segnali and ignoti is None:
+            return None
+        parti: list[Reliability] = []
+        if segnali:
+            motivi = [
+                _MOTIVI_SEGNALE.get(n, f"{n} non arrivato") for n, ok in segnali.items() if not ok
+            ]
+            evento = self.meteo_terms.evento_pioggia
+            if evento is not None and evento.al_minimo:
+                motivi.append(
+                    f"evento di pioggia con {evento.ore_non_misurate} ore non misurate"
+                    + (" e bordi non misurati" if evento.bordi_non_misurati else "")
+                    + ": la cumulata è un minimo"
+                )
+            if self.measured():
+                parti.append(Reliability.of(sum(segnali.values()) / len(segnali), *motivi))
+            else:
+                parti.append(Reliability.not_measured(*motivi))
+        if ignoti is not None:
+            parti.append(
+                Reliability.of(
+                    1.0 - len(ignoti) / len(STATIC_TERMS),
+                    *(f"{t} ignoto: contato 0" for t in ignoti),
+                )
+            )
+        return weakest(*parti)
+
+    @classmethod
+    def from_factors(cls, payload: dict[str, Any]) -> Self:
+        # JSONB turns tuples into lists, and the model is strict.
+        raw = dict(payload)
+        meteo = raw.get("meteo_terms")
+        if isinstance(meteo, dict) and isinstance(meteo.get("measured_overrides"), list):
+            raw["meteo_terms"] = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
+        static = raw.get("static_terms")
+        if isinstance(static, dict) and isinstance(static.get("ignoti"), list):
+            raw["static_terms"] = {**static, "ignoti": tuple(static["ignoti"])}
+        return super().from_factors(raw)
+
+
+#: Why a missing landslide signal matters, in words a person can check.
+_MOTIVI_SEGNALE: dict[str, str] = {
+    "pioggia": "pioggia non misurata: l'innesco vale 0",
+    "api": "pioggia antecedente (API) non misurata: fattore neutro 0,5",
+    "umidita_suolo": "umidità del suolo non misurata: fattore neutro 0,5",
+}
 
 
 class WildfireBreakdown(HazardBreakdown):
@@ -678,6 +822,8 @@ class RiskScore(_Frozen, Generic[BreakdownT_co]):  # noqa: UP046
 
 
 __all__: Sequence[str] = (
+    "LANDSLIDE_SIGNALS",
+    "STATIC_TERMS",
     "AnyHazardBreakdown",
     "BreakdownT_co",
     "CellFeatureBundle",

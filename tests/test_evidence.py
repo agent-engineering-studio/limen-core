@@ -19,9 +19,11 @@ from limen_core.evidence import (
     Cell,
     Clients,
     Evidence,
+    MissingReading,
     Reading,
     SourceNotConfiguredError,
     gather,
+    gather_report,
     plan,
     render,
 )
@@ -121,6 +123,53 @@ def test_render_is_empty_without_evidence_and_bounded_with() -> None:
     assert '- s.r({"a":1}) [Lic]: ' in text
     assert "…(cut)" in text
     assert text.endswith("</evidence>")
+
+
+async def _not_configured(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    raise SourceNotConfiguredError("no key")
+
+
+async def test_gather_report_says_what_it_did_not_read() -> None:
+    readings = {**FAKE, "nokey": Reading("other", "", True, _not_configured)}
+    asks = [
+        Ask("ok", AT, cell=CELLS[0]),
+        Ask("boom", AT, cell=CELLS[1]),
+        Ask("slow", AT, cell=CELLS[2]),
+        Ask("unknown", AT),
+        Ask("nokey", AT, cell=CELLS[3]),
+    ]
+    async with Clients() as clients:
+        report = await gather_report(asks, clients=clients, readings=readings, timeout_s=0.05)
+    assert report.evidence == [Evidence("src", "ok", {"cell": "a"}, {"mm": 12.5}, "Src, CC0")]
+    assert report.missing == [
+        MissingReading("boom", "src", "b", "failed", "down"),
+        MissingReading("slow", "src", "c", "timeout", ""),
+        MissingReading("unknown", None, None, "unknown_reading"),
+        MissingReading("nokey", "other", "d", "not_configured", "no key"),
+    ]
+
+
+async def test_gather_report_says_the_budget_was_spent() -> None:
+    times = iter([0.0, 100.0])
+    report = await gather_report(
+        [Ask("ok", AT, cell=CELLS[0])], readings=FAKE, budget_s=10, clock=lambda: next(times)
+    )
+    assert report.evidence == []
+    assert report.missing == [MissingReading("ok", "src", "a", "budget_spent")]
+
+
+def test_render_lists_the_readings_not_read() -> None:
+    missing = [
+        MissingReading("radar_rain", "dpc_radar", "a", "timeout"),
+        MissingReading("fire_danger", "effis_client", None, "failed", "500"),
+    ]
+    text = render([], missing)
+    assert "- dpc_radar.radar_rain(cell a): NOT READ, the source did not answer in time" in text
+    assert "- effis_client.fire_danger(area): NOT READ, the source failed" in text
+    assert "this is not an empty answer" in text
+    assert text.endswith("</evidence>")
+    both = render([Evidence("s", "r", {}, 1)], missing)
+    assert both.index("- s.r(") < both.index("NOT READ")
 
 
 # ---------------------------------------------------------------- the real readings

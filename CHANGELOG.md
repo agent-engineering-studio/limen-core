@@ -29,11 +29,44 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The landslide score says when its inputs are missing (#19). The numbers do
+  not move -- a fully measured cell scores bit for bit as before, and so does
+  a cell with missing inputs (a rain not read still counts 0, an API or a soil
+  moisture not read the neutral 0.5, a static term without its layer 0) --
+  but the breakdown now says which of them are placeholders:
+  - `ComponentBreakdown.segnali()` is `{"pioggia", "api", "umidita_suolo"}`,
+    each `True` when it arrived (a sensor that replaced an input measured it),
+    and `measured()` is `False` when the rain did not arrive (no series, or
+    every hour `None`);
+  - `StaticBreakdown.ignoti` names the static terms whose input the cell does
+    not have: their 0 is "unknown", not "measured low";
+  - `HazardBreakdown.affidabilita()` returns a `limen_common.Reliability`: the
+    share of the signals that arrived, the reasons naming the ones that did
+    not, not measured when `measured()` is false. For landslides it joins
+    the day's signals and the static terms with `weakest`. `None` for a row
+    that did not record its signals.
+- `RainfallSample.precipitation_mm` accepts `None`, an hour not measured. The
+  event reconstruction keeps it inside the event, as rainfall-thresholds does
+  (a gap does not split an event; zeros do), and `EventoPioggia` says
+  `ore_non_misurate` and `bordi_non_misurati` (an unmeasured hour within the
+  dry break around the event), with `al_minimo` when its total is a lower
+  bound. `RainfallSeries.measured` and `RainfallSeries.unmeasured_hours`.
+- `limen_core.evidence.gather_report`: the evidence and the readings that
+  failed, each a `MissingReading` with why (`unknown_reading`,
+  `budget_spent`, `timeout`, `not_configured`, `failed`). `render(evidence,
+  missing)` lists them as not read. `gather` keeps its signature.
 - Tests for `flood_forecast_bonus` (the H uplift of the landslide engine),
   the flood engine's `rarity_trigger` and its nowcast merge.
 
 ### Changed
 
+- The landslide `factors` payload keeps its top-level keys; inside it,
+  `meteo_terms.segnali`, `static_terms.ignoti` and the two new keys of
+  `meteo_terms.evento_pioggia` are written by the engine. All are additive:
+  a row written before reads back as before (no signals, measured), and a
+  breakdown built without them writes the same payload as before.
+  `ComponentBreakdown.from_factors` turns the JSON lists of
+  `measured_overrides` and `ignoti` back into tuples.
 - `limen-common~=0.1` is now a direct dependency (it was only reached through
   the libraries). `verification.quantile` is a thin alias of
   `limen_common.stats.quantile` (linear interpolation, numpy's default): same

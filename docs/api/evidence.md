@@ -14,12 +14,19 @@ pip install "limen-core[evidence]"
 ```python
 from datetime import UTC, datetime
 
-from limen_core.evidence import Cell, gather, plan, render
+from limen_core.evidence import Cell, gather_report, plan, render
 
 asks = plan("landslide", [Cell("c1", 16.05, 38.91)], at=datetime.now(UTC))
-evidence = await gather(asks, timeout_s=20, budget_s=60)
-print(render(evidence))
+report = await gather_report(asks, timeout_s=20, budget_s=60)
+print(render(report.evidence, report.missing))
 ```
+
+A reading that fails is not dropped in silence: `report.missing` lists each
+one as a `MissingReading` (`reading`, `source`, `cell`, `why`, `error`), with
+`why` one of `unknown_reading`, `budget_spent`, `timeout`, `not_configured`,
+`failed`, and `render` writes them as *not read*, so a radar that was down is
+not taken for a day without rain. `gather` is the same call returning only the
+evidence.
 
 Some readings need set-up on the machine that runs them; without it they are
 left out, as a source that is down (and, called one by one, they raise
