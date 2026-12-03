@@ -21,6 +21,7 @@ nav = [
     { "How good a warning was" = "api/verification.md" },
     { "A backtest for every engine" = "api/backtest.md" },
     { "Static layers of a cell" = "api/static_layers.md" },
+    { "Terrain from a DEM" = "api/terrain.md" },
     { "Susceptibility on held-out ground" = "api/susceptibility.md" },
     { "What the sources say about a cell" = "api/evidence.md" },
     { "How far to trust IFFI" = "api/iffi.md" },
