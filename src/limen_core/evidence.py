@@ -30,16 +30,18 @@ that needs what this machine does not have (a key, a filled store) raises
   here.
 * ``ground_motion`` needs a CLMS service key in ``EGMS_SERVICE_KEY`` (its JSON)
   or ``EGMS_SERVICE_KEY_FILE`` (its path); the first read of a point downloads
-  its L3 tile once, about 60 MB (kept in ``EGMS_DATA_DIR``, else
+  its L3 tile once, about 60 MB (kept in ``EGMS_CLIENT_DATA_DIR``, else
   ``$DATA_ROOT/egms-client``), which a short timeout may not allow.
 * ``ground_motion_before`` reads the EGMS L3 table of the point's tile *with
   its time series* from disk, offline: no key at read time. The CSV of a tile
-  (about 250 MB) must be fetched beforehand into ``EGMS_DATA_DIR`` (else
+  (about 250 MB) must be fetched beforehand into ``EGMS_CLIENT_DATA_DIR`` (else
   ``$DATA_ROOT/egms-client``, else ``~/.cache/egms-client``), once:
   ``egms init --tile E46N19 --component U --keep tiff --keep csv`` (that one
   needs the CLMS key).
 * ``flood_activations``, ``flood_activation_summary`` and
   ``flood_water_over_place`` need nothing: Rapid Mapping is public.
+* ``land_cover`` needs nothing: the EEA serves the Copernicus Land layers
+  openly (imageserver-export). It reads a small box at 20 m, a few kB.
 
 **Readings for one question.** Three readings answer a question an agent asks
 by name rather than a step of a plan: :func:`ground_motion_before` (a dated
@@ -181,6 +183,11 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
             raise SourceNotConfiguredError(str(exc)) from exc
         return EgmsArchive(key=key)
 
+    def imageserver() -> Any:
+        from imageserver_export import Explorer
+
+        return Explorer()
+
     def egms_tables() -> Any:
         from contextlib import nullcontext
 
@@ -197,6 +204,7 @@ def _default_factories() -> dict[str, Callable[[], Any]]:
         "ems": ems,
         "egms": egms,
         "egms_tables": egms_tables,
+        "imageserver": imageserver,
     }
 
 
@@ -554,7 +562,7 @@ async def _ground_motion_before(clients: Clients, ask: Ask) -> tuple[dict[str, A
                 f"no EGMS L3 {component} table with its time series for tile {tile} in "
                 f"{folder}: fetch it once with `egms init --tile {tile} --component "
                 f"{component} --keep tiff --keep csv` (a CLMS service key, about 250 MB), "
-                "or set EGMS_DATA_DIR / DATA_ROOT to where it is"
+                "or set EGMS_CLIENT_DATA_DIR / DATA_ROOT to where it is"
             )
         frame, dates = _rows_in_cell(found, box.minx, box.miny, box.maxx, box.maxy)
         motion = Series(frame).before(
@@ -589,6 +597,53 @@ async def _ground_motion_before(clients: Clients, ask: Ask) -> tuple[dict[str, A
 
 #: The largest radius :func:`circle` draws, in km: a place, not a region.
 MAX_RADIUS_KM = 50.0
+
+
+#: The Copernicus Land layers whose values are percentages: 0-100, then sentinels.
+PERCENT_LAYERS = frozenset({"HRL_ImperviousnessDensity_2018", "HRL_TreeCoverDensity_2018"})
+
+
+async def _land_cover(clients: Clients, ask: Ask) -> tuple[dict[str, Any], Any]:
+    """The share of a Copernicus Land layer in the box of ``radius_m`` around the cell.
+
+    Imperviousness (sealed soil, the pluvial flood amplifier) by default,
+    tree cover for fires. The answer carries the layer's ``edition`` (its
+    reference year, 2018 for these), so nobody reads a 2018 map as today's.
+    ``mean`` is ``None`` when no pixel of the box holds data (the sea, outside
+    Europe): not measured, never 0.
+    """
+    from imageserver_export import edition
+    from limen_common import BBox, Point
+
+    cell = _cell(ask)
+    layer = str(ask.params.get("layer", "HRL_ImperviousnessDensity_2018"))
+    radius = float(ask.params.get("radius_m", 500))
+    res = float(ask.params.get("res", 20))
+    box = BBox.around(Point.of(cell.lon, cell.lat), radius)
+    valid = [0, 100] if layer in PERCENT_LAYERS else None
+    args: dict[str, Any] = {
+        "layer": layer,
+        "lon": cell.lon,
+        "lat": cell.lat,
+        "radius_m": radius,
+        "res": res,
+    }
+    explorer = await clients.get("imageserver")
+    found = await explorer.area_summary(layer, list(box), res=res, valid_range=valid)
+    answer = {
+        "layer": layer,
+        "edition": edition(layer),
+        "unit": "%" if valid is not None else None,
+        "mean": found.get("mean"),
+        "min": found.get("min"),
+        "max": found.get("max"),
+        "valid_fraction": found["valid_fraction"],
+        "pixels": found["pixels"],
+        "res_m": res,
+    }
+    if valid is None:
+        answer["classes"] = found.get("classes", [])[:5]
+    return args, answer
 
 
 def circle(lon: float, lat: float, radius_km: float, *, sides: int = 64) -> dict[str, Any]:
@@ -652,6 +707,7 @@ async def _flood_water_over_place(clients: Clients, ask: Ask) -> tuple[dict[str,
 _DPC = "Dipartimento della Protezione Civile, CC BY-SA 4.0"
 _EMS = "Contains modified Copernicus Emergency Management Service information, © European Union"
 _EGMS = "EGMS, © European Union, Copernicus Land Monitoring Service"
+_CLMS = "© European Union, Copernicus Land Monitoring Service, European Environment Agency (EEA)"
 
 #: Every reading this module knows, by name.
 READINGS: dict[str, Reading] = {
@@ -674,6 +730,7 @@ READINGS: dict[str, Reading] = {
     "flood_water_over_place": Reading("copernicus_ems", _EMS, False, _flood_water_over_place),
     "ground_motion": Reading("egms_client", _EGMS, True, _ground_motion),
     "ground_motion_before": Reading("egms_client", _EGMS, True, _ground_motion_before),
+    "land_cover": Reading("imageserver_export", _CLMS, True, _land_cover),
 }
 
 #: What each hazard asks: ``(reading, cells, params)``; ``cells`` 0 is the whole area.
@@ -693,10 +750,14 @@ DEFAULT_PLAN: dict[str, list[tuple[str, int, dict[str, Any]]]] = {
         ("river_discharge", 3, {"within_km": 10}),
         # The country's flood activations of the last month (the list has no geometry).
         ("flood_activations", 0, {"country": "Italy", "days": 30, "limit": 5}),
+        # Sealed soil around the cell: what makes the same rain run off (2018).
+        ("land_cover", 3, {"layer": "HRL_ImperviousnessDensity_2018", "radius_m": 500}),
     ],
     "wildfire": [
         ("fire_danger", 3, {}),
         ("fires_in_area", 0, {"country": "Italy", "top_events": 3}),
+        # Tree cover around the cell: the fuel (2018).
+        ("land_cover", 3, {"layer": "HRL_TreeCoverDensity_2018", "radius_m": 500}),
     ],
 }
 
@@ -830,7 +891,7 @@ async def ground_motion_before(
     answer carries :data:`MOTION_NOTE`: a measure of the series, not a verdict.
 
     Offline: the tile's CSV must be on disk in ``directory`` (default
-    ``EGMS_DATA_DIR``, else ``$DATA_ROOT/egms-client``, else the user cache);
+    ``EGMS_CLIENT_DATA_DIR``, else ``$DATA_ROOT/egms-client``, else the user cache);
     without it :class:`SourceNotConfiguredError` says how to fetch it. A tile
     the archive does not have (an ``absent`` marker) answers ``no_tile``.
     """

@@ -59,7 +59,7 @@ def test_rain_numbers_against_the_rain_facts() -> None:
     ]
     assert check_rain_text("In 35 ore sono caduti 180 mm, 5.1 mm/h.", facts) == []
     [invented] = check_rain_text("Sono caduti 250 mm.", facts)
-    assert (invented.text, invented.unit, invented.fault) == ("250 mm", "mm", "invented")
+    assert (invented.said, invented.unit, invented.fault) == ("250 mm", "mm", "invented")
     [unit] = check_rain_text("La soglia era 180 mm/h.", facts)
     assert unit.fault == "unit"
     # A number in the question is not checked.

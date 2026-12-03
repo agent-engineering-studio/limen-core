@@ -6,7 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.11.4] - 2026-12-03
+## [0.13.0] - 2026-12-03
+
+### Added
+
+- `land_cover`, a reading of `limen_core.evidence` through
+  [imageserver-export](https://github.com/agent-engineering-studio/imageserver-export)
+  `~=0.4.0` (in the `evidence` extra): the mean, range and valid share of a
+  Copernicus Land layer in the box of `radius_m` (500) around a cell, at
+  20 m, with the layer's `edition` (its reference year, 2018) so a 2018 map
+  is never read as today's. `mean` is `None` where no pixel holds data (the
+  sea), never 0. Percentage layers (imperviousness, tree cover) are read
+  with `valid_range` 0-100, so the 254/255 sentinels stay out of the mean.
+  `DEFAULT_PLAN` asks it for the first three cells: imperviousness for
+  `flood` (the soil that makes the same rain run off), tree cover for
+  `wildfire` (the fuel). It does not enter any score: that is #28, after a
+  validation on held-out areas.
 
 ### Changed
 
@@ -15,6 +30,36 @@ All notable changes to this project are documented here. The format follows
   `glofas_ewds.skill`, the forecast skill by lead time from the reforecasts;
   `Store`, `local.data_folder` and `Facts`, what limen-core reads, behave as
   before.
+
+## [0.12.1] - 2026-12-03
+
+### Changed
+
+- `egms-client[raster,tables]~=0.13.0` (was `~=0.12.0`), extras `evidence`
+  and `measure`: 0.13.0 moves onto `limen-common` (shared retry policy with
+  `Retry-After` and a 30 s cap, the same statuses as before; the schema
+  `opendata-record/v2` from limen-common; `Reliability.common()`). Its data
+  folder is now `EGMS_CLIENT_DATA_DIR`, then the old `EGMS_DATA_DIR`, then
+  `$DATA_ROOT/egms-client`, then the user cache; the docs and the message of
+  `ground_motion_before` say the new name. The readings `ground_motion` and
+  `ground_motion_before` are unchanged.
+- `fwi-chain~=2.1` (was `~=2.0`): 2.1.0 adds DC overwintering, counts the days
+  skipped inside a chain and is built on limen-common (its one dependency,
+  with none of its own). `quantiles`, `percentile` and `node_ceiling`, which
+  limen-core uses, give the same numbers; a `NaN` is now left out of
+  `quantiles` instead of being sorted in.
+
+## [0.12.0] - 2026-12-03
+
+### Changed
+
+- `rainfall-thresholds~=0.7.0` (was `~=0.6.0`). Its checker is now the shared
+  one of limen-common, so the `Misquote` that `check_rain_text` returns (and
+  `limen_core.rain_grounding` re-exports) has the shared fields: `said`,
+  `fault`, `unit`, `key`, `fact` in place of `text`, `unit`, `fault`,
+  `nearest`. `ITALICA_T5`, `threshold_for`, the events and `auc` that
+  limen-core uses are unchanged; 0.7 adds lines per rain and region and a
+  T1-T50 ladder (`choose_threshold`), not used here yet.
 
 ## [0.11.3] - 2026-12-03
 
