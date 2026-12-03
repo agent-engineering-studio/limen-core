@@ -27,6 +27,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+from limen_core._numeric import sigmoid as _sigmoid
+
 _DAY_S = 86_400.0
 
 
@@ -80,13 +82,6 @@ class ThresholdMemory:
         for name in ("memory_days", "lookback_days"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be > 0, got {getattr(self, name)}")
-
-
-def _sigmoid(z: float) -> float:
-    if z >= 0:
-        return 1.0 / (1.0 + math.exp(-z))
-    ez = math.exp(z)
-    return ez / (1.0 + ez)
 
 
 def _age_days(event: Shaking, as_of: datetime) -> float:

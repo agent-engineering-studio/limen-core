@@ -29,8 +29,9 @@ detection inside is not a weak fire. Pure functions, no I/O.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
+
+from limen_core._numeric import bell as _bell
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +123,7 @@ def post_fire_factor(
         return 0.0
     if months_since_fire < 0 or months_since_fire > params.window_months_max:
         return 0.0
-    bell = math.exp(-((months_since_fire - params.peak_months) ** 2) / params.curve_denominator)
+    bell = _bell(months_since_fire, peak=params.peak_months, denominator=params.curve_denominator)
     return bell * severity_multiplier(severity, params=params)
 
 

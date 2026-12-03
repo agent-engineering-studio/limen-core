@@ -112,8 +112,13 @@ def compute_caine(
     ``event_reconstruction.scelta_evento: piu_forte`` the one furthest above
     the curve. ``as_of_window``, when set,
     restricts event reconstruction to samples within that trailing
-    window relative to the latest sample — useful at runtime where the
-    bundle assembler may hand the engine a long series.
+    window relative to the latest sample (not to the valuation time).
+
+    The engine does not pass it (#29): the calibration has no value for it,
+    and any window would change the score of a series longer than the window
+    (with ``scelta_evento: piu_forte`` an older, stronger event drops out).
+    The series the engine gets is already cut by whoever assembles the
+    bundle; a caller that wants a shorter one passes the window here.
     """
     samples: list[RainfallSample] = list(rainfall.samples)
     if as_of_window is not None and samples:

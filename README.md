@@ -83,9 +83,14 @@ calibration.
 - **Pure functions.** No database, no network, no clock: the time is always an
   argument. Whatever needs I/O stays in Limen. The one file read is the
   calibration, from the folder the application names.
-- **Calibration is not shipped.** No threshold, weight or time constant has a
-  default here unless it switches something off. The values belong to whoever
-  measured them, and Limen keeps them in its configuration.
+- **Calibration is not shipped.** No threshold, weight or time constant of a
+  score has a default here unless it switches something off. The values belong
+  to whoever measured them, and Limen keeps them in its configuration. The
+  exceptions are values that were Limen's before its files listed them, kept
+  so those files still load as they are: the `exposure` block (alert priority,
+  not a score input: the hazard files list only the terms they change), the
+  cascades' `multi_hazard_bump` and the fluvial `reference_percentile` and
+  `reference_window_days`.
 - **Not measured is not zero.** `None` stays `None`: a burnt perimeter with no
   detection inside is not a weak fire.
 - **One direction.** limen-core may use the libraries; no library imports
@@ -158,8 +163,8 @@ Next:
 2. the scoring engines take the joins as inputs where they now read Limen's
    own numbers, and their Italian names are cleaned up a piece at a time.
 
-It depends on pydantic, PyYAML, `rainfall-thresholds` 0.7, `fwi-chain` 1.3 and
-`limen-common` 0.1.
+It depends on pydantic, PyYAML, `rainfall-thresholds` 0.7, `fwi-chain` 2.1 and
+`limen-common` 0.1, the pins in `pyproject.toml`.
 The other libraries are not imported: the joins take anything shaped like
 their types (a rain source, a hotspot, a perimeter, a credibility, the water
 over a place), so a library can be released without a release here.

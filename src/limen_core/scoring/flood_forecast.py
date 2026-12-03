@@ -10,16 +10,8 @@ missing, so a bundle without the flood feed scores byte-identical to V1.
 
 from __future__ import annotations
 
-import math
-
+from limen_core._numeric import sigmoid as _sigmoid
 from limen_core.scoring.regional_thresholds import FloodForecastBlock
-
-
-def _sigmoid(z: float) -> float:
-    if z >= 0:
-        return 1.0 / (1.0 + math.exp(-z))
-    ez = math.exp(z)
-    return ez / (1.0 + ez)
 
 
 def flood_forecast_bonus(
