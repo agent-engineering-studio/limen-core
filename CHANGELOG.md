@@ -6,26 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- The review defects of #29. `_sigmoid`, `_clamp01` and the post-fire bell
-  are written once, in the private `limen_core._numeric`, instead of in
-  `seismic`, `scoring.flood_forecast`, `scoring.kinematic`, `scoring.engine`,
-  `scoring.api` (an unused copy, removed), `post_fire` and
-  `cascades.rules`. Same expressions, same bits: a test checks them against
-  the old copies on thousands of seeded inputs. One edge differs: the
-  kinematic copy of `_clamp01` let `NaN` through, the shared one (the
-  engine's) gives 0, so a `NaN` velocity or acceleration now yields `K = 0`
-  instead of `NaN`; no finite input changes.
-- README: the dependency pins match `pyproject.toml` (`fwi-chain` 2.1, was
-  written 1.3). "Calibration is not shipped" now names the defaults that
-  exist on purpose: the alert-priority `exposure` block, whose defaults the
-  hazard files rely on (flood and wildfire list only some terms), the
-  cascades' `multi_hazard_bump` and the fluvial `reference_percentile` and
-  `reference_window_days`. No value limen reads changes.
-- `compute_caine(as_of_window=...)` says why the engine does not pass it:
-  the calibration has no value for it, and any window would change the score
-  of a long series.
+## [0.15.0] - 2026-12-03
 
 ### Added
 
@@ -97,6 +78,25 @@ All notable changes to this project are documented here. The format follows
   #19/#21.
 
 ### Fixed
+
+- The review defects of #29. `_sigmoid`, `_clamp01` and the post-fire bell
+  are written once, in the private `limen_core._numeric`, instead of in
+  `seismic`, `scoring.flood_forecast`, `scoring.kinematic`, `scoring.engine`,
+  `scoring.api` (an unused copy, removed), `post_fire` and
+  `cascades.rules`. Same expressions, same bits: a test checks them against
+  the old copies on thousands of seeded inputs. One edge differs: the
+  kinematic copy of `_clamp01` let `NaN` through, the shared one (the
+  engine's) gives 0, so a `NaN` velocity or acceleration now yields `K = 0`
+  instead of `NaN`; no finite input changes.
+- README: the dependency pins match `pyproject.toml` (`fwi-chain` 2.1, was
+  written 1.3). "Calibration is not shipped" now names the defaults that
+  exist on purpose: the alert-priority `exposure` block, whose defaults the
+  hazard files rely on (flood and wildfire list only some terms), the
+  cascades' `multi_hazard_bump` and the fluvial `reference_percentile` and
+  `reference_window_days`. No value limen reads changes.
+- `compute_caine(as_of_window=...)` says why the engine does not pass it:
+  the calibration has no value for it, and any window would change the score
+  of a long series.
 
 - Measured-sensor overrides normalise each reading against its own scale
   (#20), declared with its unit in a new optional `sensor_scales` block of
