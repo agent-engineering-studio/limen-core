@@ -20,7 +20,8 @@ classifiers = [
 ]
 # The scoring engines validate their calibration with pydantic, read it from
 # YAML, and build their rain events with rainfall-thresholds; limen-common
-# holds the helpers every Limen library shares (one quantile).
+# holds the helpers every Limen library shares (one quantile, and the
+# Reliability a score carries).
 dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",

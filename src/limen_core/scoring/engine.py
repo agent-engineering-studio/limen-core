@@ -37,7 +37,12 @@ from limen_core.models.risk import (
 )
 from limen_core.scoring.api import api_factor
 from limen_core.scoring.base import ScoringEngine, classify_score
-from limen_core.scoring.caine import caine_excess, compute_caine, evento_pioggia
+from limen_core.scoring.caine import (
+    bordi_non_misurati,
+    caine_excess,
+    compute_caine,
+    evento_pioggia,
+)
 from limen_core.scoring.flood_forecast import flood_forecast_bonus
 from limen_core.scoring.kinematic import compute_kinematic
 from limen_core.scoring.post_fire import post_fire_factor, severity_multiplier
@@ -86,7 +91,9 @@ def _snow_factor(bundle: CellFeatureBundle, *, snow: SnowBlock | None) -> float:
         return 0.0
     cutoff = bundle.dynamic.valuation_time - timedelta(hours=24)
     rain_24h = sum(
-        s.precipitation_mm for s in bundle.dynamic.rainfall.samples if s.timestamp >= cutoff
+        s.precipitation_mm
+        for s in bundle.dynamic.rainfall.samples
+        if s.timestamp >= cutoff and s.precipitation_mm is not None
     )
     return _clamp01(rain_24h / snow.ros_rain_scale_mm)
 
@@ -167,10 +174,27 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             + w.pai * pai
             + w.litho_weight * litho
         )
+        # #19: a term without its input counts 0, as before, and says it is unknown.
+        ignoti = tuple(
+            nome
+            for nome, valore in (
+                ("susc_ispra", sf.susc_ispra),
+                ("iffi_density", sf.iffi_density_500),
+                ("slope", sf.slope_deg),
+                ("pai", sf.pai_class_norm),
+                ("litho_weight", sf.litho_weight),
+            )
+            if valore is None
+        )
         return _StaticAggregate(
             s=_clamp01(s),
             breakdown=StaticBreakdown(
-                susc_ispra=susc, iffi_density=iffi, slope=slope, pai=pai, litho_weight=litho
+                susc_ispra=susc,
+                iffi_density=iffi,
+                slope=slope,
+                pai=pai,
+                litho_weight=litho,
+                ignoti=ignoti,
             ),
         )
 
@@ -211,10 +235,11 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
         if cum is not None and riferimento is not None:
             fine = bundle.dynamic.valuation_time
             inizio = fine - timedelta(hours=cum.window_hours)
+            # Le ore non misurate (#19) non entrano: la cumulata è un minimo.
             ore = [
                 s.precipitation_mm
                 for s in bundle.dynamic.rainfall.samples
-                if inizio < s.timestamp <= fine
+                if inizio < s.timestamp <= fine and s.precipitation_mm is not None
             ]
             # Nessuna ora nella finestra è una pioggia non letta (Open-Meteo
             # degradato), non una pioggia nulla: contarla zero chiuderebbe il
@@ -230,7 +255,7 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                     mm = sum(
                         s.precipitation_mm
                         for s in bundle.dynamic.rainfall.samples
-                        if da < s.timestamp <= fine
+                        if da < s.timestamp <= fine and s.precipitation_mm is not None
                     )
                     cumulata_norm = max(cumulata_norm, _clamp01(mm / (metro * rif)))
                 innesco = (
@@ -299,6 +324,16 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
 
         snow_f = _snow_factor(bundle, snow=self._t.snow)
 
+        # #19: which inputs arrived. The numbers above stay what they were (0
+        # for a rain not read, 0.5 for an API or a soil moisture not read):
+        # these say which of them are placeholders. A sensor that replaced an
+        # input measured it.
+        segnali = {
+            "pioggia": bundle.dynamic.rainfall.measured or "caine" in overrides,
+            "api": bundle.dynamic.api_30_mm is not None or "api" in overrides,
+            "umidita_suolo": bundle.dynamic.soil_moisture_0_7 is not None or "soil" in overrides,
+        }
+
         # Rain-on-snow is an additive, capped bonus (not a reweighting) so a
         # bundle without snowpack scores byte-identical to the pre-snow engine.
         snow_weight = self._t.snow.weight if self._t.snow is not None else 0.0
@@ -320,8 +355,15 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                     caine=self._t.caine,
                     macroregion=self._macroregion(bundle),
                     alpha_factor=1.0 - riduzione,
+                    bordi_non_misurati=evento is not None
+                    and bordi_non_misurati(
+                        bundle.dynamic.rainfall.samples,
+                        evento,
+                        no_rain_break_hours=self._t.caine.event_reconstruction.no_rain_break_hours,
+                    ),
                 ),
                 measured_overrides=tuple(overrides),
+                segnali=segnali,
             ),
         )
 
