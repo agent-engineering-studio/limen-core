@@ -30,11 +30,11 @@ that needs what this machine does not have (a key, a filled store) raises
   here.
 * ``ground_motion`` needs a CLMS service key in ``EGMS_SERVICE_KEY`` (its JSON)
   or ``EGMS_SERVICE_KEY_FILE`` (its path); the first read of a point downloads
-  its L3 tile once, about 60 MB (kept in ``EGMS_DATA_DIR``, else
+  its L3 tile once, about 60 MB (kept in ``EGMS_CLIENT_DATA_DIR``, else
   ``$DATA_ROOT/egms-client``), which a short timeout may not allow.
 * ``ground_motion_before`` reads the EGMS L3 table of the point's tile *with
   its time series* from disk, offline: no key at read time. The CSV of a tile
-  (about 250 MB) must be fetched beforehand into ``EGMS_DATA_DIR`` (else
+  (about 250 MB) must be fetched beforehand into ``EGMS_CLIENT_DATA_DIR`` (else
   ``$DATA_ROOT/egms-client``, else ``~/.cache/egms-client``), once:
   ``egms init --tile E46N19 --component U --keep tiff --keep csv`` (that one
   needs the CLMS key).
@@ -554,7 +554,7 @@ async def _ground_motion_before(clients: Clients, ask: Ask) -> tuple[dict[str, A
                 f"no EGMS L3 {component} table with its time series for tile {tile} in "
                 f"{folder}: fetch it once with `egms init --tile {tile} --component "
                 f"{component} --keep tiff --keep csv` (a CLMS service key, about 250 MB), "
-                "or set EGMS_DATA_DIR / DATA_ROOT to where it is"
+                "or set EGMS_CLIENT_DATA_DIR / DATA_ROOT to where it is"
             )
         frame, dates = _rows_in_cell(found, box.minx, box.miny, box.maxx, box.maxy)
         motion = Series(frame).before(
@@ -830,7 +830,7 @@ async def ground_motion_before(
     answer carries :data:`MOTION_NOTE`: a measure of the series, not a verdict.
 
     Offline: the tile's CSV must be on disk in ``directory`` (default
-    ``EGMS_DATA_DIR``, else ``$DATA_ROOT/egms-client``, else the user cache);
+    ``EGMS_CLIENT_DATA_DIR``, else ``$DATA_ROOT/egms-client``, else the user cache);
     without it :class:`SourceNotConfiguredError` says how to fetch it. A tile
     the archive does not have (an ``absent`` marker) answers ``no_tile``.
     """

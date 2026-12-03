@@ -459,15 +459,16 @@ wheels = [
 
 [[package]]
 name = "egms-client"
-version = "0.12.0"
+version = "0.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "httpx" },
+    { name = "limen-common", extra = ["http"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/69/d1/359ec7a1739208cf2640b7e2db44577a3ec6efee9854f31b401655b7f079/egms_client-0.12.0.tar.gz", hash = "sha256:f7cbe986cd0024b8bee8d3afa4c47e67e37a137a9ac7489f1ff03a531075f02c", size = 116158, upload-time = "2026-11-29T09:13:23.369Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8d/b6/1c26fc9427e2626daab060392db46fe5c59203bb11fa5bbc48def01fd2d0/egms_client-0.13.0.tar.gz", hash = "sha256:bee1a60a3824e826bc59616f74ecb1bc433df157508f34d31dac2a374949d60e", size = 114852, upload-time = "2026-12-03T10:28:55.487Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/71/53/d6e10d65a338d15cff271a37e768f85260bc8a391e05c2b1769029b49b90/egms_client-0.12.0-py3-none-any.whl", hash = "sha256:eb92d648f1356a8919a5a28dadb7fc5e3d079924db07aecdff5994235fb2360e", size = 107049, upload-time = "2026-11-29T09:13:22.077Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/d0/91c93156cb0bb66d0cb9e4d995105725244ee8328b1da7f005585cb510c0/egms_client-0.13.0-py3-none-any.whl", hash = "sha256:da15d5d915255cd2ca0c5ffe4545cfa1e63321f2dff9cd7b6f87475a5232ce02", size = 104729, upload-time = "2026-12-03T10:28:54.252Z" },
 ]
 
 [package.optional-dependencies]
@@ -752,7 +753,7 @@ http = [
 
 [[package]]
 name = "limen-core"
-version = "0.12.0"
+version = "0.12.1"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -803,7 +804,7 @@ requires-dist = [
     { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
     { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.8.0" },
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
-    { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.12.0" },
+    { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "fwi-chain", specifier = "~=2.1" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
@@ -833,7 +834,7 @@ docs = [
     { name = "zensical", specifier = ">=0.1.0" },
 ]
 measure = [
-    { name = "egms-client", extras = ["raster", "tables"], specifier = "~=0.12.0" },
+    { name = "egms-client", extras = ["raster", "tables"], specifier = "~=0.13.0" },
     { name = "ispra-idrogeo", specifier = "~=0.17.0" },
     { name = "pyproj", specifier = ">=3.6" },
 ]
