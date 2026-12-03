@@ -215,7 +215,8 @@ class MacroregionAssignment(RootModel[dict[str, list[str]]]):
 
         Il fallback non è un ripiego silenzioso: una AOI nuova (una provincia,
         un bacino) deve poter essere valutata prima che qualcuno decida in
-        quale gruppo sta, e la curva generica è la scelta prudente.
+        quale gruppo sta, e la curva generica è la scelta prudente. Il motore
+        frane lo dice nel segnale ``soglia_regionale`` (#21).
         """
         for name, aois in self.root.items():
             if aoi_id in aois:

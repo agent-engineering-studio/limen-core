@@ -71,8 +71,9 @@ class StaticFactors(_Frozen):
     pai_class_norm: float | None = Field(default=None, ge=0.0, le=1.0)
     # Phase 12+ — ISPRA Mosaicatura Idraulica, mapped onto the same
     # AA/P1..P4 ladder as PAI. NULL = unknown; the landslide engine treats
-    # unknown as H = 0, the flood engine as its `susceptibility.unmapped`
-    # floor -- "not studied" is not "not floodable".
+    # unknown as H = 0 and says so (`pericolo_idraulico` False, #21), the
+    # flood engine as its `susceptibility.unmapped` floor -- "not studied" is
+    # not "not floodable".
     flood_hazard_norm: float | None = Field(default=None, ge=0.0, le=1.0)
     # #469 — quanto la cella sta sopra il fondo valle (quota meno la minima
     # entro ~3 km). NULL = DTM assente: ignoto, e il blocco `terrain` del
@@ -242,6 +243,14 @@ STATIC_TERMS: tuple[str, ...] = ("susc_ispra", "iffi_density", "slope", "pai", "
 #: The day's landslide inputs, by the id :meth:`ComponentBreakdown.segnali` gives them.
 LANDSLIDE_SIGNALS: tuple[str, ...] = ("pioggia", "api", "umidita_suolo")
 
+#: The landslide fallbacks, by the id :meth:`ComponentBreakdown.segnali` gives them
+#: (#21). Like every signal, ``True`` is the real thing and ``False`` the
+#: fallback: ``soglia_regionale`` False is the national curve (``italy_default``)
+#: for an AOI without a macroregion, ``pai`` False a cell without a PAI class
+#: (its term counts 0), ``pericolo_idraulico`` False a cell without the ISPRA
+#: flood hazard class (H counts 0).
+LANDSLIDE_FALLBACKS: tuple[str, ...] = ("soglia_regionale", "pai", "pericolo_idraulico")
+
 
 class StaticBreakdown(_Frozen):
     susc_ispra: float = Field(..., ge=0.0, le=1.0)
@@ -303,10 +312,13 @@ class MeteoBreakdown(_Frozen):
     # Empty tuple on the pure V1 path.
     measured_overrides: tuple[str, ...] = ()
     #: Which of the day's inputs arrived, by id in :data:`LANDSLIDE_SIGNALS`
-    #: (#19). A missing rain series leaves ``caine_norm`` at 0, a missing API
-    #: or soil moisture leaves its factor at the neutral 0.5: the numbers do
-    #: not change, this says they are placeholders. ``None`` = not recorded
-    #: (rows written before), which reads as "no signals", not as "missing".
+    #: (#19), and which fallbacks were not needed, by id in
+    #: :data:`LANDSLIDE_FALLBACKS` (#21; ``pai`` excepted, which
+    #: ``StaticBreakdown.ignoti`` already holds). A missing rain series leaves
+    #: ``caine_norm`` at 0, a missing API or soil moisture leaves its factor at
+    #: the neutral 0.5: the numbers do not change, this says they are
+    #: placeholders. ``None`` = not recorded (rows written before), which
+    #: reads as "no signals", not as "missing".
     segnali: dict[str, bool] | None = None
 
 
@@ -516,25 +528,32 @@ class ComponentBreakdown(HazardBreakdown):
         return True if segnali is None else segnali.get("pioggia", True)
 
     def segnali(self) -> dict[str, bool]:
-        return dict(self.meteo_terms.segnali) if self.meteo_terms.segnali is not None else {}
+        if self.meteo_terms.segnali is None:
+            return {}
+        segnali = dict(self.meteo_terms.segnali)
+        if self.static_terms.ignoti is not None:
+            segnali["pai"] = "pai" not in self.static_terms.ignoti
+        return segnali
 
     def affidabilita(self) -> Reliability | None:
-        """The day's signals and the static terms, joined with ``weakest``.
+        """The day's signals, the static terms and the fallbacks, joined with ``weakest``.
 
-        Two parts: the dynamic one (not measured without rain; otherwise the
-        share of :meth:`segnali` that arrived) and the static one (the share
-        of :data:`STATIC_TERMS` the cell has). A rain event whose total is a
-        lower bound keeps its score and says so in the reasons.
+        Three parts: the dynamic one (not measured without rain; otherwise the
+        share of :data:`LANDSLIDE_SIGNALS` that arrived), the static one (the
+        share of :data:`STATIC_TERMS` the cell has; a PAI missing is said
+        here) and the fallbacks (the share of ``soglia_regionale`` and
+        ``pericolo_idraulico`` that were not needed, #21). A rain event whose
+        total is a lower bound keeps its score and says so in the reasons.
         """
-        segnali = self.segnali()
+        tutti = self.segnali()
+        segnali = {n: ok for n, ok in tutti.items() if n in LANDSLIDE_SIGNALS}
+        ripieghi = {n: ok for n, ok in tutti.items() if n in _RIPIEGHI_NON_STATICI}
         ignoti = self.static_terms.ignoti
         if not segnali and ignoti is None:
             return None
         parti: list[Reliability] = []
         if segnali:
-            motivi = [
-                _MOTIVI_SEGNALE.get(n, f"{n} non arrivato") for n, ok in segnali.items() if not ok
-            ]
+            motivi = [_MOTIVI_SEGNALE[n] for n, ok in segnali.items() if not ok]
             evento = self.meteo_terms.evento_pioggia
             if evento is not None and evento.al_minimo:
                 motivi.append(
@@ -550,7 +569,17 @@ class ComponentBreakdown(HazardBreakdown):
             parti.append(
                 Reliability.of(
                     1.0 - len(ignoti) / len(STATIC_TERMS),
-                    *(f"{t} ignoto: contato 0" for t in ignoti),
+                    *(
+                        _MOTIVI_SEGNALE["pai"] if t == "pai" else f"{t} ignoto: contato 0"
+                        for t in ignoti
+                    ),
+                )
+            )
+        if ripieghi:
+            parti.append(
+                Reliability.of(
+                    sum(ripieghi.values()) / len(ripieghi),
+                    *(_MOTIVI_SEGNALE[n] for n, ok in ripieghi.items() if not ok),
                 )
             )
         return weakest(*parti)
@@ -568,11 +597,17 @@ class ComponentBreakdown(HazardBreakdown):
         return super().from_factors(raw)
 
 
+#: The fallbacks that are not a static term: ``pai`` is one, and is said there.
+_RIPIEGHI_NON_STATICI: tuple[str, ...] = ("soglia_regionale", "pericolo_idraulico")
+
 #: Why a missing landslide signal matters, in words a person can check.
 _MOTIVI_SEGNALE: dict[str, str] = {
     "pioggia": "pioggia non misurata: l'innesco vale 0",
     "api": "pioggia antecedente (API) non misurata: fattore neutro 0,5",
     "umidita_suolo": "umidità del suolo non misurata: fattore neutro 0,5",
+    "soglia_regionale": "soglia nazionale: l'AOI non ha una curva regionale",
+    "pai": "PAI assente: il termine PAI vale 0",
+    "pericolo_idraulico": "pericolo idraulico sconosciuto: H vale 0",
 }
 
 
@@ -822,6 +857,7 @@ class RiskScore(_Frozen, Generic[BreakdownT_co]):  # noqa: UP046
 
 
 __all__: Sequence[str] = (
+    "LANDSLIDE_FALLBACKS",
     "LANDSLIDE_SIGNALS",
     "STATIC_TERMS",
     "AnyHazardBreakdown",

@@ -41,6 +41,7 @@ from limen_core.scoring.caine import (
     bordi_non_misurati,
     caine_excess,
     compute_caine,
+    curva_regionale,
     evento_pioggia,
 )
 from limen_core.scoring.flood_forecast import flood_forecast_bonus
@@ -210,6 +211,23 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             return bundle.macroregion
         return self._t.macroregion_for(bundle.aoi_id)
 
+    def _ripieghi(self, bundle: CellFeatureBundle) -> dict[str, bool]:
+        """Which fallbacks this cell did *not* need (#21), as signals: ``True`` = the real thing.
+
+        ``soglia_regionale``: the macroregion has its own Caine curve, and its
+        own flood-forecast block when there is one, instead of the national
+        ``italy_default``. ``pericolo_idraulico``: the ISPRA flood hazard
+        class is known, instead of H = 0. The PAI is in
+        ``StaticBreakdown.ignoti``. The numbers do not change.
+        """
+        regione = self._macroregion(bundle)
+        ff = self._t.flood_forecast
+        return {
+            "soglia_regionale": curva_regionale(self._t.caine, regione)
+            and (ff is None or regione in ff.macroregions),
+            "pericolo_idraulico": bundle.static.flood_hazard_norm is not None,
+        }
+
     # ------------------------------------------------------------------
     # Meteo component
     # ------------------------------------------------------------------
@@ -332,6 +350,7 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             "pioggia": bundle.dynamic.rainfall.measured or "caine" in overrides,
             "api": bundle.dynamic.api_30_mm is not None or "api" in overrides,
             "umidita_suolo": bundle.dynamic.soil_moisture_0_7 is not None or "soil" in overrides,
+            **self._ripieghi(bundle),
         }
 
         # Rain-on-snow is an additive, capped bonus (not a reweighting) so a

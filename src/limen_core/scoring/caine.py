@@ -40,10 +40,22 @@ from limen_core.scoring.regional_thresholds import (
 
 
 def _resolve_region(caine: CaineBlock, macroregion: str) -> CaineMacroregion:
+    # An unknown name falls back to the national curve: the engine says so
+    # with `curva_regionale` (#21).
     region = caine.macroregions.get(macroregion)
     if region is None:
         return caine.macroregions["italy_default"]
     return region
+
+
+def curva_regionale(caine: CaineBlock, macroregion: str) -> bool:
+    """Whether ``macroregion`` has a curve of its own (#21).
+
+    ``False`` when the curve used is the national ``italy_default``: named
+    so, or reached as the fallback of a name ``caine.macroregions`` does not
+    define.
+    """
+    return macroregion != "italy_default" and macroregion in caine.macroregions
 
 
 def _threshold(caine: CaineBlock, macroregion: str, alpha_factor: float = 1.0) -> PowerLawThreshold:
@@ -194,6 +206,7 @@ __all__ = [
     "bordi_non_misurati",
     "caine_excess",
     "compute_caine",
+    "curva_regionale",
     "evento_pioggia",
     "latest_event",
     "reconstruct_events",
