@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-03
+
 ### Added
 
 - The seismic factor knows how far to believe its PGA (#27).
@@ -212,8 +214,6 @@ All notable changes to this project are documented here. The format follows
   *to calibrate*. `tests/test_weight_sources.py` fails when a weight of a
   calibration file has no row, when a row's value differs from the file, or
   when a row names a weight that is gone. No score changes.
-
-### Fixed
 
 - The comment of `w_H` in the test calibration said "always 0 in V1" next to
   0.03: H is the ISPRA hydraulic hazard of the cell plus the flood forecast
