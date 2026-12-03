@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.11.2] - 2026-12-03
+## [0.11.3] - 2026-12-03
 
 ### Changed
 
@@ -15,6 +15,16 @@ All notable changes to this project are documented here. The format follows
   `glofas_ewds.skill`, the forecast skill by lead time from the reforecasts;
   `Store`, `local.data_folder` and `Facts`, what limen-core reads, behave as
   before.
+
+## [0.11.2] - 2026-12-03
+
+### Changed
+
+- `effis-client~=0.5.0` (was `~=0.4.0`), extra `evidence`: the `fire_danger`
+  reading (`effis_client.Facts.danger`) now carries `issued_at` and
+  `lead_days` on every day, writes the danger class in lower case
+  (`"very high"`, from limen-common) and retries 429/5xx. The reading passes
+  the answer through unchanged; nothing else limen-core uses changed.
 
 ## [0.11.1] - 2026-12-01
 
