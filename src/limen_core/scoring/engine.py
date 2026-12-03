@@ -24,6 +24,8 @@ import math
 from dataclasses import dataclass
 from datetime import timedelta
 
+from rainfall_thresholds import RainfallEvent
+
 from limen_core.models.risk import (
     CellFeatureBundle,
     ComponentBreakdown,
@@ -34,7 +36,7 @@ from limen_core.models.risk import (
 )
 from limen_core.scoring.api import api_factor
 from limen_core.scoring.base import ScoringEngine, classify_score
-from limen_core.scoring.caine import compute_caine, evento_pioggia
+from limen_core.scoring.caine import caine_excess, compute_caine, evento_pioggia
 from limen_core.scoring.flood_forecast import flood_forecast_bonus
 from limen_core.scoring.kinematic import compute_kinematic
 from limen_core.scoring.post_fire import post_fire_factor, severity_multiplier
@@ -260,16 +262,45 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
         overrides: list[str] = []
         sensor = bundle.dynamic.sensor_features
         if sensor is not None:
+            scales = self._t.sensor_scales
             if sensor.rainfall_mm is not None:
-                caine_norm = innesco = _clamp01(
-                    sensor.rainfall_mm / max(self._t.caine.event_reconstruction.min_event_mm, 1e-6)
-                )
+                if scales is None:
+                    # Before #20: saturates at min_event_mm (2 mm).
+                    caine_norm = _clamp01(
+                        sensor.rainfall_mm
+                        / max(self._t.caine.event_reconstruction.min_event_mm, 1e-6)
+                    )
+                else:
+                    # #20: the reading against the cell's Caine curve, like
+                    # the modelled rain (one bucket = one event of D hours).
+                    durata_h = scales.rainfall.bucket_hours
+                    lettura = RainfallEvent(
+                        start=sensor.bucket,
+                        end=sensor.bucket + timedelta(hours=durata_h),
+                        duration_hours=durata_h,
+                        total_mm=sensor.rainfall_mm,
+                        source="sensor",
+                    )
+                    caine_norm = _norm_caine(
+                        caine_excess(
+                            lettura,
+                            caine=self._t.caine,
+                            macroregion=self._macroregion(bundle),
+                            alpha_factor=1.0 - riduzione,
+                        )
+                    )
+                innesco = caine_norm
                 innesco_atteso = True
                 overrides.append("caine")
             if sensor.pore_pressure_kpa is not None:
-                # Treat pore pressure as a direct API proxy normalised by
-                # the YAML's sigma so behaviour matches the modeled path.
-                api_f = _clamp01(sensor.pore_pressure_kpa / self._t.api.sigmoid_sigma_mm)
+                # kPa over a scale in kPa (#20); without the block, the old
+                # division by api.sigmoid_sigma_mm (mm).
+                scala_kpa = (
+                    self._t.api.sigmoid_sigma_mm
+                    if scales is None
+                    else scales.pore_pressure.scale_kpa
+                )
+                api_f = _clamp01(sensor.pore_pressure_kpa / scala_kpa)
                 overrides.append("api")
             if sensor.soil_moisture is not None:
                 soil_f = _soil_sigmoid(sensor.soil_moisture, soil=self._t.soil)

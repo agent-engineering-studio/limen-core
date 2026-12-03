@@ -371,6 +371,33 @@ kinematic:
   inverse_velocity_alarm:  0.10   # days / mm — Fukuzono failure proxy
   weights:
     k:                    0.20    # share of the final score when K is active
+  # (#20) Erano due 0,8 scritti in `kinematic.py`; qui con lo stesso valore,
+  # quindi nessun punteggio cambia. DA TARARE: nessuna fonte, né misura né
+  # letteratura, sostiene 0,8; è il valore del codice V1.5 (§2.9). Va tarato
+  # quando ci saranno celle monitorate con un movimento datato.
+  inverse_velocity_boost: 0.8     # K minimo con 1/v ≤ inverse_velocity_alarm (Fukuzono)
+  hard_escalation_floor:  0.8     # K minimo con hard_escalation
+
+# Scale delle letture in situ che sostituiscono il modello in M (#20). Ogni
+# sensore ha la sua unità; fino alla #20 la pioggia si divideva per
+# `min_event_mm` (saturava a 2 mm) e la pressione interstiziale, in kPa, per
+# `api.sigmoid_sigma_mm`, in mm. Senza il blocco il motore fa come prima.
+sensor_scales:
+  rainfall:
+    unit: mm
+    # La lettura è la pioggia sommata in un bucket di `sensor_features_hourly`
+    # (un'ora). Il motore la legge come un evento di `bucket_hours` ore e la
+    # confronta con la curva di Caine della cella (`caine.macroregions`,
+    # ITALICA T5), come la pioggia di modello: una decade sopra la curva = 1.
+    # Non è un numero fisico nuovo, è la durata del bucket.
+    bucket_hours: 1.0
+  pore_pressure:
+    unit: kPa
+    # DA TARARE: nessuna fonte. 60 kPa è il numero che il motore usava già
+    # (era `api.sigmoid_sigma_mm` = 60, letto come kPa), tenuto perché i
+    # punteggi non si muovano; ora ha la sua unità e non segue più l'API.
+    # Va tarato per sito (dipende da profondità del piezometro e versante).
+    scale_kpa: 60.0
 
 # Final classification cutoffs. Inclusive lower bound, exclusive upper
 # bound, except for the final class which is inclusive on both sides.

@@ -74,10 +74,11 @@ def compute_kinematic(
             hard_escalation = True
 
     # Inverse-velocity boost: if 1/v ≤ alarm, the cell is in Fukuzono's
-    # imminent-failure regime — raise K to ≥ 0.8 and force hard escalation.
+    # imminent-failure regime — raise K to ≥ ``inverse_velocity_boost`` and
+    # force hard escalation.
     boost = 0.0
     if inv_v is not None and inv_v <= kinematic.inverse_velocity_alarm:
-        boost = 0.8
+        boost = kinematic.inverse_velocity_boost
         hard_escalation = True
 
     base = max(velocity_score, acceleration_score)
@@ -86,7 +87,7 @@ def compute_kinematic(
         # Guarantee K reaches the high band even when individual scores
         # haven't quite saturated; the alert dispatcher reads ``hard_escalation``
         # directly, but persisted K should reflect the regime.
-        k_value = max(k_value, 0.8)
+        k_value = max(k_value, kinematic.hard_escalation_floor)
 
     return k_value, KinematicBreakdown(
         velocity_mmd=velocity,

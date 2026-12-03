@@ -430,6 +430,45 @@ class KinematicBlock(_StrictModel):
     acceleration_alarm_mmd2: float = Field(..., gt=0.0)
     inverse_velocity_alarm: float = Field(..., gt=0.0)
     weights: KinematicWeights
+    #: K when 1/v is at or below ``inverse_velocity_alarm`` (Fukuzono regime)
+    #: (#20). Was a literal 0.8 in ``kinematic.py``; the default keeps it, so
+    #: a YAML without the field scores as before.
+    inverse_velocity_boost: float = Field(default=0.8, ge=0.0, le=1.0)
+    #: Lower bound on K under hard escalation (#20). Was a literal 0.8 in
+    #: ``kinematic.py``; the default keeps it.
+    hard_escalation_floor: float = Field(default=0.8, ge=0.0, le=1.0)
+
+
+class SensorRainfallScale(_StrictModel):
+    """Scale of a measured rain reading (#20).
+
+    The reading (``SensorFeatures.rainfall_mm``) is the rain summed over one
+    bucket of ``bucket_hours``; the engine reads it as an intensity of
+    ``rainfall_mm / bucket_hours`` mm/h over ``bucket_hours`` and compares it
+    with the Caine curve of the cell (``caine.macroregions``), exactly as the
+    modelled rain: the term is the log-excess over the curve, one decade = 1.
+    """
+
+    unit: Literal["mm"]
+    bucket_hours: float = Field(..., gt=0.0)
+
+
+class SensorPorePressureScale(_StrictModel):
+    """Scale of a piezometer reading (#20): the API term is ``kPa / scale_kpa``.
+
+    Its own scale, in kPa: until #20 the reading was divided by
+    ``api.sigmoid_sigma_mm``, a millimetre of rain.
+    """
+
+    unit: Literal["kPa"]
+    scale_kpa: float = Field(..., gt=0.0)
+
+
+class SensorScalesBlock(_StrictModel):
+    """How each in-situ reading is normalised before it overrides M (#20)."""
+
+    rainfall: SensorRainfallScale
+    pore_pressure: SensorPorePressureScale
 
 
 class AlertsBlock(_StrictModel):
@@ -624,6 +663,9 @@ class RegionalThresholds(HazardThresholds):
     # V1.5: optional. Older YAMLs without a `kinematic` block still
     # validate; K simply stays inactive everywhere.
     kinematic: KinematicBlock | None = None
+    # Opzionale (#20): assente ⇒ le letture dei sensori si normalizzano come
+    # prima (pioggia / min_event_mm, kPa / api.sigmoid_sigma_mm).
+    sensor_scales: SensorScalesBlock | None = None
     target_distribution: TargetDistribution
     calibration: CalibrationBlock
     # Assente ⇒ ogni AOI usa la curva generica, cioè il comportamento che
