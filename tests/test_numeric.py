@@ -48,11 +48,12 @@ def _old_bell(m: float, peak: float, denominator: float) -> float:
 
 
 def test_the_modules_use_the_shared_helpers() -> None:
-    assert seismic._sigmoid is _numeric.sigmoid
-    assert flood_forecast._sigmoid is _numeric.sigmoid
-    assert kinematic._sigmoid is _numeric.sigmoid
-    assert kinematic._clamp01 is _numeric.clamp01
-    assert engine._clamp01 is _numeric.clamp01
+    # getattr: the aliases are private imports, not exports, for mypy.
+    assert getattr(seismic, "_sigmoid") is _numeric.sigmoid  # noqa: B009
+    assert getattr(flood_forecast, "_sigmoid") is _numeric.sigmoid  # noqa: B009
+    assert getattr(kinematic, "_sigmoid") is _numeric.sigmoid  # noqa: B009
+    assert getattr(kinematic, "_clamp01") is _numeric.clamp01  # noqa: B009
+    assert getattr(engine, "_clamp01") is _numeric.clamp01  # noqa: B009
 
 
 def test_same_bits_as_the_old_copies() -> None:
