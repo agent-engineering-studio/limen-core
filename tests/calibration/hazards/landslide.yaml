@@ -17,12 +17,13 @@
 model_version: "limen-deterministic-v1.1"
 
 # Top-level component weights for the final risk = sum(w_i · component_i).
+# Where each weight comes from, or "to calibrate": docs/weights.md (#24).
 weights:
   static:    0.35   # w_S
   meteo:     0.40   # w_M
   seismic:   0.15   # w_E
   fire:      0.07   # w_F
-  hydrology: 0.03   # w_H (always 0 in V1; reserved for V1.5+)
+  hydrology: 0.03   # w_H: H = ISPRA hydraulic hazard of the cell + flood_forecast bonus
 
 # Sub-weights inside S(c) (static, time-invariant).
 # GeoServer is the authoritative source for the static inputs (IFFI landslide
