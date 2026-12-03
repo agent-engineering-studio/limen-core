@@ -28,7 +28,7 @@ left out, as a source that is down (and, called one by one, they raise
 | --- | --- | --- |
 | `river_discharge` | glofas-ewds | a GloFAS store on disk (`$DATA_ROOT/glofas-ewds`, else `~/.cache/glofas-ewds`), filled with the `glofas-ewds` command line; Open-Meteo needs no key |
 | `ground_motion` | egms-client | a CLMS service key in `EGMS_SERVICE_KEY` (its JSON) or `EGMS_SERVICE_KEY_FILE` (its path); the first read of a point downloads its L3 tile, about 60 MB, once |
-| `ground_motion_before` | egms-client | the L3 CSV of the point's tile **with its time series** on disk (about 250 MB a tile) in `EGMS_DATA_DIR`, else `$DATA_ROOT/egms-client`, else `~/.cache/egms-client`, fetched once with `egms init --tile E46N19 --component U --keep tiff --keep csv` (that needs the CLMS key; reading does not) |
+| `ground_motion_before` | egms-client | the L3 CSV of the point's tile **with its time series** on disk (about 250 MB a tile) in `EGMS_CLIENT_DATA_DIR`, else `$DATA_ROOT/egms-client`, else `~/.cache/egms-client`, fetched once with `egms init --tile E46N19 --component U --keep tiff --keep csv` (that needs the CLMS key; reading does not) |
 | `flood_activations`, `flood_activation_summary`, `flood_water_over_place` | copernicus-ems | nothing: Rapid Mapping is public |
 
 ## Readings asked one by one

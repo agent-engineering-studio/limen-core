@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-12-03
+
+### Changed
+
+- `egms-client[raster,tables]~=0.13.0` (was `~=0.12.0`), extras `evidence`
+  and `measure`: 0.13.0 moves onto `limen-common` (shared retry policy with
+  `Retry-After` and a 30 s cap, the same statuses as before; the schema
+  `opendata-record/v2` from limen-common; `Reliability.common()`). Its data
+  folder is now `EGMS_CLIENT_DATA_DIR`, then the old `EGMS_DATA_DIR`, then
+  `$DATA_ROOT/egms-client`, then the user cache; the docs and the message of
+  `ground_motion_before` say the new name. The readings `ground_motion` and
+  `ground_motion_before` are unchanged.
+
 ## [0.11.3] - 2026-12-03
 
 ### Changed
