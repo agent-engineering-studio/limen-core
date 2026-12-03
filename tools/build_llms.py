@@ -54,6 +54,8 @@ DESCRIPTIONS = {
     "the rules, where it stands",
     "changelog.md": "what changed in each release",
     "contributing.md": "how to contribute",
+    "weights.md": "every weight of the calibration files, its value and its source "
+    "(a measurement, by construction, or to calibrate)",
 }
 
 _INCLUDE = re.compile(r'^--8<-- "(?P<path>[^"]+)"\s*$', re.MULTILINE)
