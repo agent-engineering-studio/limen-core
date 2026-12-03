@@ -55,6 +55,22 @@ All notable changes to this project are documented here. The format follows
   failed, each a `MissingReading` with why (`unknown_reading`,
   `budget_spent`, `timeout`, `not_configured`, `failed`). `render(evidence,
   missing)` lists them as not read. `gather` keeps its signature.
+- Every landslide fallback is a signal (#21), in `ComponentBreakdown.segnali()`
+  and `LANDSLIDE_FALLBACKS`; like every signal, `True` is the real thing and
+  `False` the fallback:
+  - `soglia_regionale`: `False` when the Caine curve is the national
+    `italy_default` (an AOI without a macroregion, an unknown macroregion
+    name, or `italy_default` itself), or when `flood_forecast` has no block
+    for the region;
+  - `pai`: `False` when the cell has no PAI class (its term counts 0), read
+    from `StaticBreakdown.ignoti`;
+  - `pericolo_idraulico`: `False` when the ISPRA flood hazard class is
+    unknown (H counts 0).
+  Each one lowers `affidabilita()`: a third part (`soglia_regionale`,
+  `pericolo_idraulico`) joined with `weakest`, the PAI in the static part,
+  each with its reason. No number changes (pinned in the tests);
+  `measured()` stays about the rain. `scoring.caine.curva_regionale` says
+  whether a macroregion has a curve of its own.
 - Tests for `flood_forecast_bonus` (the H uplift of the landslide engine),
   the flood engine's `rarity_trigger` and its nowcast merge.
 

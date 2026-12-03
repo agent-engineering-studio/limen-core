@@ -102,6 +102,11 @@ def engine() -> MultiFactorScoringEngine:
     return MultiFactorScoringEngine()
 
 
+def _giorno(b: ComponentBreakdown) -> dict[str, bool]:
+    """The day's signals only: the fallbacks (#21) have their own tests."""
+    return {k: v for k, v in b.segnali().items() if k in LANDSLIDE_SIGNALS}
+
+
 @pytest.mark.parametrize("case", sorted(_CASES))
 def test_the_numbers_are_those_of_before(engine: MultiFactorScoringEngine, case: str) -> None:
     r = engine.score(_CASES[case])
@@ -113,9 +118,13 @@ def test_the_numbers_are_those_of_before(engine: MultiFactorScoringEngine, case:
 
 
 def test_fully_measured_says_so(engine: MultiFactorScoringEngine) -> None:
-    b = engine.score(_CASES["full"]).breakdown
+    # An AOI with its own curve: no fallback either (#21).
+    b = engine.score(
+        CellFeatureBundle(aoi_id="it-calabria", cell_id="c", static=_STATIC, dynamic=_DYN)
+    ).breakdown
     assert b.measured() is True
-    assert b.segnali() == dict.fromkeys(LANDSLIDE_SIGNALS, True)
+    assert _giorno(b) == dict.fromkeys(LANDSLIDE_SIGNALS, True)
+    assert all(b.segnali().values())
     assert b.static_terms.ignoti == ()
     rel = b.affidabilita()
     assert rel is not None
@@ -125,7 +134,7 @@ def test_fully_measured_says_so(engine: MultiFactorScoringEngine) -> None:
 def test_rain_series_removed_is_not_measured(engine: MultiFactorScoringEngine) -> None:
     b = engine.score(_CASES["no_rain"]).breakdown
     assert b.measured() is False
-    assert b.segnali() == {"pioggia": False, "api": True, "umidita_suolo": True}
+    assert _giorno(b) == {"pioggia": False, "api": True, "umidita_suolo": True}
     rel = b.affidabilita()
     assert rel is not None
     assert rel.measured is False and rel.level is Level.NONE
@@ -153,11 +162,11 @@ def test_api_and_soil_placeholders_are_flagged(engine: MultiFactorScoringEngine)
     assert b.meteo_terms.soil_factor == 0.5
     # ...but not without a signal saying it is a placeholder.
     assert b.measured() is True
-    assert b.segnali() == {"pioggia": True, "api": False, "umidita_suolo": False}
+    assert _giorno(b) == {"pioggia": True, "api": False, "umidita_suolo": False}
     rel = b.affidabilita()
     assert rel is not None
     assert rel.score == pytest.approx(1 / 3)
-    assert len(rel.reasons) == 2 and all("0,5" in r for r in rel.reasons)
+    assert sum("0,5" in r for r in rel.reasons) == 2
 
 
 def test_missing_static_terms_are_unknown_not_zero(engine: MultiFactorScoringEngine) -> None:
@@ -167,7 +176,7 @@ def test_missing_static_terms_are_unknown_not_zero(engine: MultiFactorScoringEng
     rel = b.affidabilita()
     assert rel is not None
     assert rel.measured and rel.score == 0.0
-    assert len(rel.reasons) == len(STATIC_TERMS)
+    assert sum("ignoto" in r or "PAI" in r for r in rel.reasons) == len(STATIC_TERMS)
 
 
 def test_a_sensor_measures_what_it_replaces(engine: MultiFactorScoringEngine) -> None:
@@ -178,7 +187,7 @@ def test_a_sensor_measures_what_it_replaces(engine: MultiFactorScoringEngine) ->
             sensor_features=SensorFeatures(bucket=T, rainfall_mm=40.0, soil_moisture=0.4),
         )
     ).breakdown
-    assert b.segnali() == {"pioggia": True, "api": True, "umidita_suolo": True}
+    assert _giorno(b) == {"pioggia": True, "api": True, "umidita_suolo": True}
 
 
 # ------------------------------------------------------------ the rain gaps
