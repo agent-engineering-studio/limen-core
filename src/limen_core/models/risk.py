@@ -48,6 +48,18 @@ class _Frozen(BaseModel):
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
+class LayerSource(_Frozen):
+    """Where a static value was read (#28): the layer, and the year it describes.
+
+    ``edition`` is the reference year of the layer (``"2018"`` for
+    ``HRL_ImperviousnessDensity_2018``), ``None`` when the layer names none:
+    not known, never "today". A 2018 map is not read as this year's.
+    """
+
+    layer: str = Field(..., min_length=1)
+    edition: str | None = None
+
+
 class StaticFactors(_Frozen):
     """Per-cell static factors (mirror of ``cell_static_factors`` columns).
 
@@ -98,6 +110,18 @@ class StaticFactors(_Frozen):
     # V1 non le legge, lo sfidante ML sì, e finché il bundle non le portava le
     # imparava sui valori veri e le riceveva a zero (#568). NULL = nessun
     # pixel nella cella: lo sfidante lo legge come non misurato (#698).
+    # #28 — Copernicus HRL Tree Cover Density, share of the cell under tree
+    # canopy (0-1). Not in S: a predictor for a susceptibility model still to
+    # be validated. NULL = unknown, which is not 0 (= no trees).
+    tree_cover_norm: float | None = Field(default=None, ge=0.0, le=1.0)
+    # #28 — the class of the ISPRA 1:100,000 lithology (the legend of
+    # `idrogeo:idrogeo_litologia_100k`, `static_layers.LITHOLOGY_CLASSES`).
+    # Not in S, and no `litho_weight` is derived from it here. NULL = unknown.
+    lithology_class: str | None = None
+    # #28 — the layer and edition each static value was read from, by field
+    # name (`slope_deg`, `twi`, `lithology_class`, `imperviousness_norm`,
+    # `tree_cover_norm`, ...). A field without an entry: source not recorded.
+    layer_sources: dict[str, LayerSource] = Field(default_factory=dict)
     insar_velocity_mmy: float | None = None
     insar_accel_mmy2: float | None = None
     insar_scatterer_count: int | None = Field(default=None, ge=0)
@@ -257,6 +281,18 @@ class CellFeatureBundle(_Frozen):
 #: The static terms of the landslide engine, by the name ``StaticBreakdown`` gives them.
 STATIC_TERMS: tuple[str, ...] = ("susc_ispra", "iffi_density", "slope", "pai", "litho_weight")
 
+#: The static layers a susceptibility model reads (#28), by the name
+#: ``StaticBreakdown.strati_ignoti`` gives them, with the ``StaticFactors``
+#: field each one fills. Only ``slope`` is also a term of S: the others are
+#: read, reported and not scored until a model is validated on held-out areas.
+STATIC_LAYERS: dict[str, str] = {
+    "slope": "slope_deg",
+    "twi": "twi",
+    "lithology_class": "lithology_class",
+    "imperviousness": "imperviousness_norm",
+    "tree_cover": "tree_cover_norm",
+}
+
 #: The day's landslide inputs, by the id :meth:`ComponentBreakdown.segnali` gives them.
 LANDSLIDE_SIGNALS: tuple[str, ...] = ("pioggia", "api", "umidita_suolo")
 
@@ -289,6 +325,11 @@ class StaticBreakdown(_Frozen):
     #: score does not move; this says that the 0 is "unknown", not "measured
     #: low". ``None`` = not recorded (rows written before), ``()`` = all known.
     ignoti: tuple[str, ...] | None = None
+    #: The static layers the cell does not have (#28), by name in
+    #: :data:`STATIC_LAYERS`. They do not enter S (``slope`` aside, which
+    #: ``ignoti`` already holds) nor the reliability: this says what a
+    #: susceptibility model would be missing. ``None`` = not recorded.
+    strati_ignoti: tuple[str, ...] | None = None
 
 
 class EventoPioggia(_Frozen):
@@ -528,7 +569,11 @@ class ComponentBreakdown(HazardBreakdown):
             "h": self.h,
             # Senza `ignoti` registrati (#19) le chiavi restano quelle di prima.
             "static_terms": self.static_terms.model_dump(
-                exclude={"ignoti"} if self.static_terms.ignoti is None else None
+                exclude={
+                    campo
+                    for campo in ("ignoti", "strati_ignoti")
+                    if getattr(self.static_terms, campo) is None
+                }
             ),
             # Senza l'innesco `cumulata` le chiavi restano quelle di prima;
             # lo stesso per i `segnali` (#19), che le righe nuove portano.
@@ -618,8 +663,15 @@ class ComponentBreakdown(HazardBreakdown):
         if isinstance(meteo, dict) and isinstance(meteo.get("measured_overrides"), list):
             raw["meteo_terms"] = {**meteo, "measured_overrides": tuple(meteo["measured_overrides"])}
         static = raw.get("static_terms")
-        if isinstance(static, dict) and isinstance(static.get("ignoti"), list):
-            raw["static_terms"] = {**static, "ignoti": tuple(static["ignoti"])}
+        if isinstance(static, dict):
+            raw["static_terms"] = {
+                **static,
+                **{
+                    campo: tuple(static[campo])
+                    for campo in ("ignoti", "strati_ignoti")
+                    if isinstance(static.get(campo), list)
+                },
+            }
         return super().from_factors(raw)
 
 
@@ -940,6 +992,7 @@ __all__: Sequence[str] = (
     "LANDSLIDE_FALLBACKS",
     "LANDSLIDE_SIGNALS",
     "SEISMIC_SIGNALS",
+    "STATIC_LAYERS",
     "STATIC_TERMS",
     "AnyHazardBreakdown",
     "BreakdownT_co",
@@ -951,6 +1004,7 @@ __all__: Sequence[str] = (
     "FloodBreakdown",
     "HazardBreakdown",
     "KinematicBreakdown",
+    "LayerSource",
     "MeteoBreakdown",
     "RainfallSample",
     "RainfallSeries",

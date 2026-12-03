@@ -77,6 +77,31 @@ All notable changes to this project are documented here. The format follows
   `fluvial_hold_back` and `segnali_fiume`, `None` and out of the payload
   while both blocks are off, so rows, signals and reliability stay as before.
 
+- Static layers of a cell (#28, in part). `StaticFactors` gains
+  `tree_cover_norm` (HRL Tree Cover Density, 0-1), `lithology_class` (a class
+  of ISPRA's 1:100,000 lithological map) and `layer_sources`, the
+  `LayerSource` (layer and edition year) each value was read from; every new
+  field is optional, `None` = unknown, never 0. `limen_core.static_layers`
+  turns what the libraries answer into those fields, pure functions:
+  `from_point_hazard` (slope and lithology of an `ispra_idrogeo`
+  `PointHazard`, layers `idrogeo:slope10` and `idrogeo:idrogeo_litologia_100k`,
+  `-9999` at sea is unknown), `from_land_cover` (the `land_cover` reading of
+  `evidence`, through imageserver-export: a percentage to a share, the
+  sentinels above 100 unknown, the edition kept), `twi` (`ln(a / tan β)`
+  from a specific catchment area the caller brings from a DEM; `None` on flat
+  ground), `lithology_class` (the 19 classes of the layer's legend, by code,
+  Italian or English title) and `with_layers`.
+- `StaticBreakdown.strati_ignoti` and `STATIC_LAYERS`: the layers (`slope`,
+  `twi`, `lithology_class`, `imperviousness`, `tree_cover`) the cell does not
+  have. Reported only: S, the score and `affidabilita()` do not move (the
+  payload of a row without it keeps its keys).
+- `limen_core.susceptibility.spatial_cv`: cross-validation of a
+  susceptibility model by blocks of space (blocks dealt to folds with a seed,
+  an optional buffer of blocks kept out of training), with the AUC of
+  `limen_core.verification` per fold and pooled; `fixed(score)` runs the model
+  in place on the same folds. The function only: no model is validated here,
+  and `iffi_density` stays in S with its weight until one is.
+
 ### Changed
 
 - The pluvial flood trigger is documented as what it is: a linear ramp on the

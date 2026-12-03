@@ -102,6 +102,7 @@ def test_landslide_breakdown_keeps_the_keys_consumers_read() -> None:
         "pai",
         "litho_weight",
         "ignoti",
+        "strati_ignoti",
     }
     # Il livello superiore non guadagna nulla.
     assert set(dumped) == {

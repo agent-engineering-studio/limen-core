@@ -29,6 +29,7 @@ from rainfall_thresholds import RainfallEvent
 from limen_core._numeric import clamp01 as _clamp01
 from limen_core.models.hazard import HazardType
 from limen_core.models.risk import (
+    STATIC_LAYERS,
     CellFeatureBundle,
     ComponentBreakdown,
     KinematicBreakdown,
@@ -204,6 +205,10 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
             )
             if valore is None
         )
+        # #28: the layers a susceptibility model would read; reported, not scored.
+        strati_ignoti = tuple(
+            nome for nome, campo in STATIC_LAYERS.items() if getattr(sf, campo) is None
+        )
         return _StaticAggregate(
             s=_clamp01(s),
             breakdown=StaticBreakdown(
@@ -213,6 +218,7 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                 pai=pai,
                 litho_weight=litho,
                 ignoti=ignoti,
+                strati_ignoti=strati_ignoti,
             ),
         )
 
