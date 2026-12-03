@@ -446,14 +446,15 @@ facts = [
 
 [[package]]
 name = "effis-client"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
+    { name = "limen-common", extra = ["http"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5c/bf/5a97df3a5a053ef470892b65f99ce78367f142adf54425b424864b078ae5/effis_client-0.4.0.tar.gz", hash = "sha256:db779a3eb4f48fc7372efc7b87d5e3af3d22901b65f3c80b1a70831e02237faf", size = 59313, upload-time = "2026-11-29T09:12:36.97Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/7b/ca3131c92ee38d605ae9f3ffc519d439d69e93df6e38d3d27fb41be829b6/effis_client-0.5.0.tar.gz", hash = "sha256:590e4b6c9c6bfc3b7f310094d2c295deab2f4b6cec46a1e418e47c3d9aa3b468", size = 64358, upload-time = "2026-12-03T10:13:33.514Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/62/a1/3e4690b041721ac0ba38746d6274b097c710ebe321b9589deeadf1ccd220/effis_client-0.4.0-py3-none-any.whl", hash = "sha256:dff4432077224934e9f2bf5803113c6bcaef0c496a4aa1a6f048270a1ff5c674", size = 49822, upload-time = "2026-11-29T09:12:35.7Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/74/476c45b052a2c5f581dcfb96eacd4339d49fb903c53f06111ba351b174af/effis_client-0.5.0-py3-none-any.whl", hash = "sha256:27ef6ff703b4dcc41cf2ee3e8758dc0df86ddc9206b8ecb650cef6345134c769", size = 54621, upload-time = "2026-12-03T10:13:32.12Z" },
 ]
 
 [[package]]
@@ -732,8 +733,22 @@ wheels = [
 ]
 
 [[package]]
+name = "limen-common"
+version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/71/1d/af5160b3505dff66bb9709aab2b9e61badc1d66a6c466cabd9cd94c54265/limen_common-0.1.1.tar.gz", hash = "sha256:446623e28bdf1cc6c3637501b3cbd3c02f9a5d71396f8d58ab83cf42fdb73306", size = 39171, upload-time = "2026-12-02T18:04:48.541Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ca/eb/082588538b9ffb9c999df2ab1460958a254de0bc3b82b1c211d1969a8f8c/limen_common-0.1.1-py3-none-any.whl", hash = "sha256:7240e8c0da7e58183aa4c342f84e95a27d9f9912e2951479dd2234676f1c10c1", size = 43455, upload-time = "2026-12-02T18:04:47.353Z" },
+]
+
+[package.optional-dependencies]
+http = [
+    { name = "httpx" },
+]
+
+[[package]]
 name = "limen-core"
-version = "0.11.1"
+version = "0.11.2"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -783,7 +798,7 @@ measure = [
 requires-dist = [
     { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
     { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.8.0" },
-    { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.4.0" },
+    { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "fwi-chain", specifier = "~=2.0" },
