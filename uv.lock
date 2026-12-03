@@ -496,11 +496,14 @@ wheels = [
 
 [[package]]
 name = "fwi-chain"
-version = "2.0.0"
+version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ff/95/f833a6671a59e8c4af0e573232cc68668ba68b334c01d5a6b5ff07211241/fwi_chain-2.0.0.tar.gz", hash = "sha256:5172807c50f04248b9d7330f711559c8bf5b5ca45b7a6b2879a1b8830b5d573f", size = 37923, upload-time = "2026-11-29T09:12:43.856Z" }
+dependencies = [
+    { name = "limen-common" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6a/41/3f58b5c4c63372a64fd966180a3703fb5f0ab21696c63a8ddbf816548ad8/fwi_chain-2.1.0.tar.gz", hash = "sha256:403c101f10c0130814eb9f16b9b207c42bb937a4587b3af3c94009b2fd3eb7ba", size = 41045, upload-time = "2026-12-03T10:31:08.028Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/e4/9ec5b4d09c59e5d2de96e20b5ea5a984d67eced36016e5c85fb814120706/fwi_chain-2.0.0-py3-none-any.whl", hash = "sha256:141d099fe958a0d76147c83f6bd2e4c57e64d0500fd5946d9eda935478b27ae2", size = 36972, upload-time = "2026-11-29T09:12:42.702Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/5c/97b95314217ad1b49d74b5a40d7eadf9475593cdde037747ce2d7e931926/fwi_chain-2.1.0-py3-none-any.whl", hash = "sha256:dd9f8d5f5cc009174abccb9fdc3b8d14bc1ebb1bee59d4e2312769f44020a9b5", size = 40447, upload-time = "2026-12-03T10:31:06.956Z" },
 ]
 
 [[package]]
@@ -802,7 +805,7 @@ requires-dist = [
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.12.0" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.12.0" },
-    { name = "fwi-chain", specifier = "~=2.0" },
+    { name = "fwi-chain", specifier = "~=2.1" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
