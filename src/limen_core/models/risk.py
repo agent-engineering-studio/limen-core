@@ -268,6 +268,31 @@ class DynamicInputs(_Frozen):
         return self
 
 
+class IffiInventario(_Frozen):
+    """How far the IFFI inventory can be trusted where the cell is (#22).
+
+    From ``ispra_idrogeo.reliability`` for the municipality of the cell
+    (``limen_core.iffi.IffiReliability.per_bundle()``): ``rispetto_italia`` is
+    the IFFI landslides per km² of land in landslide hazard P3+P4, as a share
+    of Italy's figure, the municipality is judged by (its province's);
+    ``None`` under 1 km² of hazard land, not measured. ``scarso`` is
+    ``Reliability.thin``: a low IFFI density there may mean little surveyed.
+    """
+
+    rispetto_italia: float | None = Field(default=None, ge=0.0)
+    scarso: bool = False
+
+    @property
+    def inventario_scarso(self) -> bool:
+        """``scarso`` under the name ``limen_core.backtest.iffi_stratum`` reads."""
+        return self.scarso
+
+
+#: The IFFI strata of :attr:`StaticBreakdown.iffi_strato` (#22), those of
+#: ``limen_core.backtest.iffi_stratum``: the inventory is thin there, or not.
+IffiStrato = Literal["thin", "surveyed"]
+
+
 class CellFeatureBundle(_Frozen):
     """Engine input — everything needed to score one cell at one moment."""
 
@@ -282,6 +307,9 @@ class CellFeatureBundle(_Frozen):
     # Col default vuoto il motore risolve da sé, e chi vuole una curva
     # precisa — un test, un confronto — la dichiara.
     macroregion: str | None = None
+    #: #22: the IFFI reliability of the cell's municipality. ``None`` = not
+    #: carried: the IFFI term is as before and has no stratum.
+    iffi_inventario: IffiInventario | None = None
 
     @model_validator(mode="after")
     def _cell_id_consistency(self) -> CellFeatureBundle:
@@ -331,6 +359,13 @@ class StaticBreakdown(_Frozen):
     #: score does not move; this says that the 0 is "unknown", not "measured
     #: low". ``None`` = not recorded (rows written before), ``()`` = all known.
     ignoti: tuple[str, ...] | None = None
+    #: #22: the IFFI stratum of the cell, for a backtest that reports the
+    #: cells where IFFI is thin apart. ``None`` = the bundle did not carry the
+    #: IFFI reliability.
+    iffi_strato: IffiStrato | None = None
+    #: #22: what the IFFI density was divided by (``static.iffi_affidabilita``),
+    #: in (0, 1]; ``None`` when it was not (option off, reliability unknown).
+    iffi_correzione: float | None = Field(default=None, gt=0.0, le=1.0)
 
 
 class EventoPioggia(_Frozen):
@@ -603,9 +638,14 @@ class ComponentBreakdown(HazardBreakdown):
             "e": self.e,
             "f": self.f,
             "h": self.h,
-            # Senza `ignoti` registrati (#19) le chiavi restano quelle di prima.
+            # Senza `ignoti` registrati (#19), né lo strato IFFI (#22), le
+            # chiavi restano quelle di prima.
             "static_terms": self.static_terms.model_dump(
-                exclude={"ignoti"} if self.static_terms.ignoti is None else None
+                exclude={
+                    campo
+                    for campo in ("ignoti", "iffi_strato", "iffi_correzione")
+                    if getattr(self.static_terms, campo) is None
+                }
             ),
             # Senza l'innesco `cumulata` le chiavi restano quelle di prima;
             # lo stesso per i `segnali` (#19), che le righe nuove portano.
@@ -681,6 +721,15 @@ class ComponentBreakdown(HazardBreakdown):
                     *(
                         _MOTIVI_SEGNALE["pai"] if t == "pai" else f"{t} ignoto: contato 0"
                         for t in ignoti
+                    ),
+                    # #22: said, not scored: the share stays that of the terms.
+                    *(
+                        (
+                            "inventario IFFI scarso qui: la densità IFFI può dire "
+                            "«poco rilevato», non «stabile»",
+                        )
+                        if self.static_terms.iffi_strato == "thin"
+                        else ()
                     ),
                 )
             )
@@ -1046,6 +1095,8 @@ __all__: Sequence[str] = (
     "FireWeatherState",
     "FloodBreakdown",
     "HazardBreakdown",
+    "IffiInventario",
+    "IffiStrato",
     "InnescoPioggia",
     "KinematicBreakdown",
     "MeteoBreakdown",

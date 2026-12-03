@@ -82,6 +82,16 @@ static:
       "Laghi e ghiacciai": 0.50                                 # FR 0,38
       "Lave, piroclastiti ed ignimbriti": 0.50                  # FR 0,37
       "Depositi eolici": 0.50                                   # FR 0,01
+  # La densità IFFI letta contro quanto IFFI ha rilevato nel comune (#22).
+  # Con `attiva: true` e l'affidabilità IFFI nel bundle (`iffi_inventario`,
+  # da ispra_idrogeo.reliability) la densità si divide per
+  # r = clamp(rispetto_italia / riferimento, minimo, 1): un inventario con un
+  # quinto delle frane per km² di pericolo P3+P4 dell'Italia conta le sue
+  # frane cinque volte. Spenta: nessun backtest l'ha misurata (#23).
+  iffi_affidabilita:
+    attiva: false
+    riferimento: 1.0   # DA TARARE: la cifra dell'Italia, una scelta, non una misura
+    minimo: 0.2        # DA TARARE: THIN di ispra_idrogeo.reliability, usato come tetto della correzione (×5)
 
 # Sub-weights inside M(c, t) (meteo, time-varying).
 meteo:

@@ -135,6 +135,23 @@ def _normalise_label(label: str) -> str:
     return " ".join(label.strip().lower().split())
 
 
+class IffiAffidabilitaBlock(_StrictModel):
+    """The IFFI density read against how much IFFI surveyed there (#22).
+
+    Where the bundle carries the IFFI reliability of the municipality
+    (``CellFeatureBundle.iffi_inventario``), the density is divided by
+    ``r = clamp(rispetto_italia / riferimento, minimo, 1)``: an inventory
+    with a fifth of Italy's landslides per km² of hazard land counts its
+    landslides five times, up to the same saturation. Above ``riferimento``
+    nothing changes. ``attiva: false`` (the default) leaves the term as it
+    was: no backtest has measured it yet.
+    """
+
+    attiva: bool = False
+    riferimento: float = Field(default=1.0, gt=0.0)
+    minimo: float = Field(default=0.2, gt=0.0, le=1.0)
+
+
 class StaticBlock(_StrictModel):
     weights: StaticWeights
     lithology: LithologyWeights
@@ -143,6 +160,9 @@ class StaticBlock(_StrictModel):
     # saturates to 1.0. Was a hard-coded 3.0 in the engine; moved here and
     # rescaled after the density query fix raised typical counts ~5×.
     iffi_density_saturation: float = Field(..., gt=0.0)
+    # Opzionale (#22): senza il blocco, o con `attiva: false`, il termine IFFI
+    # resta quello di prima.
+    iffi_affidabilita: IffiAffidabilitaBlock | None = None
 
 
 class MeteoWeights(_StrictModel):

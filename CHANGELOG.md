@@ -52,6 +52,33 @@ All notable changes to this project are documented here. The format follows
   `ems_events` and `ems_observed` (copernicus-ems observed events and their
   masks), `perimeter_events` and `detection_events` (EFFIS and FIRMS). No
   score changes.
+- The IFFI density can be read against how much IFFI surveyed there (#22).
+  Under-mapped areas no longer have to look stable just because few
+  landslides were recorded:
+  - `CellFeatureBundle.iffi_inventario` (`IffiInventario`: `rispetto_italia`,
+    the IFFI landslides per km² of P3+P4 hazard land as a share of Italy's,
+    judged for a municipality by its province, `None` when not measured; and
+    `scarso`, ispra-idrogeo's `Reliability.thin`). Default `None`: not carried.
+    `limen_core.iffi.IffiReliability.per_bundle()` builds it, and
+    `IffiReliability.rispetto_giudicato` gives the ratio it uses.
+  - `StaticBreakdown.iffi_strato` gives every scored cell its stratum, so a
+    backtest can report the cells where IFFI is thin separately. The values
+    are `"thin"` or `"surveyed"`, computed by `limen_core.backtest.iffi_stratum`
+    (`None` without the reliability). `IffiInventario.inventario_scarso` lets
+    `iffi_stratum` read it like an `IffiReliability`. `affidabilita()` says when the inventory is thin; its share
+    does not change.
+  - A new option, `static.iffi_affidabilita` (`attiva`, `riferimento`,
+    `minimo`), is **off by default** until a backtest (#23) measures it. When
+    on, the density is divided by
+    `r = clamp(rispetto_italia / riferimento, minimo, 1)` before saturation,
+    and `StaticBreakdown.iffi_correzione` records `r`. Only the `iffi_density`
+    term moves. The test calibration ships the block off, with `riferimento: 1.0`
+    (Italy's figure) and `minimo: 0.2` (ispra-idrogeo's `THIN`, a ×5 cap),
+    both marked DA TARARE.
+
+  Without the reliability, or with the option off, every score is as before.
+  Both new keys go into `factors_payload` only when set.
+
 - The landslide trigger reads radar rain against lines fitted on radar rain
   (#25), with rainfall-thresholds 0.7 (lines per rain). Everything comes
   through the bundle:
