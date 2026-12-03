@@ -27,9 +27,11 @@ from datetime import timedelta
 from rainfall_thresholds import RainfallEvent
 
 from limen_core._numeric import clamp01 as _clamp01
+from limen_core.backtest import iffi_stratum
 from limen_core.models.risk import (
     CellFeatureBundle,
     ComponentBreakdown,
+    IffiStrato,
     KinematicBreakdown,
     MeteoBreakdown,
     RiskScore,
@@ -157,13 +159,32 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
     # ------------------------------------------------------------------
     # Static component
     # ------------------------------------------------------------------
+    def _iffi(self, bundle: CellFeatureBundle) -> tuple[float, IffiStrato | None, float | None]:
+        """The IFFI term, the IFFI stratum of the cell and the correction applied (#22).
+
+        Without ``static.iffi_affidabilita.attiva``, or without the
+        reliability of the municipality, the term is the one it was.
+        """
+        density = bundle.static.iffi_density_500
+        saturation = self._t.static.iffi_density_saturation
+        inventario = bundle.iffi_inventario
+        if inventario is None:
+            return _norm_iffi_density(density, saturation), None, None
+        # The stratum of the backtest harness (#23), so the two cannot disagree.
+        strato: IffiStrato = "thin" if iffi_stratum(inventario) == "thin" else "surveyed"
+        cfg = self._t.static.iffi_affidabilita
+        if cfg is None or not cfg.attiva or inventario.rispetto_italia is None or density is None:
+            return _norm_iffi_density(density, saturation), strato, None
+        r = min(1.0, max(cfg.minimo, inventario.rispetto_italia / cfg.riferimento))
+        return _norm_iffi_density(density / r, saturation), strato, r
+
     def _static(self, bundle: CellFeatureBundle) -> _StaticAggregate:
         w = self._t.static.weights
         sat = self._t.static.slope_saturation_deg
         sf = bundle.static
 
         susc = _clamp01(sf.susc_ispra) if sf.susc_ispra is not None else 0.0
-        iffi = _norm_iffi_density(sf.iffi_density_500, self._t.static.iffi_density_saturation)
+        iffi, iffi_strato, iffi_correzione = self._iffi(bundle)
         slope = _norm_slope(sf.slope_deg, sat)
         pai = _clamp01(sf.pai_class_norm) if sf.pai_class_norm is not None else 0.0
         litho = _clamp01(sf.litho_weight) if sf.litho_weight is not None else 0.0
@@ -196,6 +217,8 @@ class MultiFactorScoringEngine(ScoringEngine[ComponentBreakdown]):
                 pai=pai,
                 litho_weight=litho,
                 ignoti=ignoti,
+                iffi_strato=iffi_strato,
+                iffi_correzione=iffi_correzione,
             ),
         )
 
