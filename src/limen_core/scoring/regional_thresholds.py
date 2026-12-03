@@ -281,6 +281,12 @@ class FloodForecastBlock(_StrictModel):
     discharge_ratio_center: float = Field(..., gt=0.0)  # ratio at sigmoid centre
     discharge_ratio_steepness: float = Field(..., gt=0.0)
     macroregions: dict[str, FloodForecastMacroregion]
+    #: Where the uplift's signal comes from (#26). ``formula``: the pluvial
+    #: and fluvial sigmoids above, as before. ``flood_engine``: the score of
+    #: :class:`~limen_core.scoring.flood.engine.FloodScoringEngine` on the same
+    #: bundle (one flood model for both hazards), times ``hazard_uplift``; the
+    #: coastal signal stays. Absent ⇒ ``formula``. DA TARARE: no backtest yet.
+    h_source: Literal["formula", "flood_engine"] = "formula"
 
     @field_validator("macroregions")
     @classmethod
@@ -1173,11 +1179,13 @@ class PluvialObservedBlock(_StrictModel):
 
 
 class PluvialBlock(_StrictModel):
-    """Intensity-duration threshold for local (flash) flooding.
+    """Rain threshold for local (flash) flooding: a ramp on the window's total.
 
-    Same shape as the Caine landslide threshold and deliberately its own
-    numbers: the rain that saturates a slope over two days is not the rain
-    that overwhelms a storm drain in an hour.
+    The rain accumulated over ``window_hours`` is ramped linearly from
+    ``threshold_mm`` (0) to ``saturation_mm`` (1). Not an intensity-duration
+    curve: the duration is the window, and only the total is compared (#26).
+    Deliberately its own numbers, not Caine's: the rain that saturates a
+    slope over two days is not the rain that overwhelms a storm drain.
     """
 
     #: Rain over the window below which nothing happens, mm.
@@ -1207,6 +1215,41 @@ class PluvialBlock(_StrictModel):
         return self
 
 
+class FluvialEnsembleBlock(_StrictModel):
+    """Weight the fluvial branch by the agreement of the GloFAS ensemble (#26).
+
+    :func:`limen_core.flood.hold_back` says ``few_members`` (the share of the
+    members at the level below ``min_share``, or not known) or ``first_run``
+    (fewer than ``min_runs`` runs in a row, or not known); then the fluvial
+    trigger is multiplied by ``held_back_factor``. A forecast few members
+    agree on, or that appeared in one run only, does not speak at full voice.
+
+    DA TARARE / to calibrate: the three numbers come from the backtest of
+    #23, not yet run. Absent ⇒ off, as before.
+    """
+
+    min_share: float = Field(..., ge=0.0, le=1.0)
+    min_runs: int = Field(..., ge=1)
+    held_back_factor: float = Field(..., ge=0.0, le=1.0)
+
+
+class SmallRiversBlock(_StrictModel):
+    """Rivers GloFAS cannot see a flash flood on go to the pluvial/radar path (#26).
+
+    On the GloFAS 4 reanalysis 4 of 13 known flash floods reached the 2-year
+    level of their cell (``limen_core.flood``): on a small river the daily
+    model averages the flood away. Where the river is of a size in
+    ``blind_sizes`` (``glofas_ewds.trust(...).size``), or there is no river
+    within reach (``none``), the fluvial trigger is set to 0 and the score is
+    the pluvial branch's (forecast, radar, rarity), with a signal saying so.
+
+    DA TARARE / to calibrate: which sizes are blind comes from the backtest of
+    #23. Absent ⇒ off, as before.
+    """
+
+    blind_sizes: list[Literal["large", "medium", "small"]] = Field(..., min_length=1)
+
+
 class FluvialBlock(_StrictModel):
     """River discharge, as a ratio to the node's **own** ordinary high flow.
 
@@ -1233,6 +1276,10 @@ class FluvialBlock(_StrictModel):
     reference_percentile: float = Field(default=0.90, gt=0.0, lt=1.0)
     #: How much history the percentile is computed over.
     reference_window_days: int = Field(default=730, ge=365)
+    #: GloFAS ensemble agreement (#26). Absent ⇒ the ratio alone, as before.
+    ensemble: FluvialEnsembleBlock | None = None
+    #: Small rivers to the pluvial path (#26). Absent ⇒ every river speaks, as before.
+    small_rivers: SmallRiversBlock | None = None
 
     @model_validator(mode="after")
     def _ordered(self) -> FluvialBlock:
@@ -1302,6 +1349,15 @@ class FloodThresholds(HazardThresholds):
             "fluvial": {
                 "normal_ratio": self.fluvial.normal_ratio,
                 "saturation_ratio": self.fluvial.saturation_ratio,
+                # #26: only when on, so the card of before stays the same.
+                **{
+                    name: block.model_dump()
+                    for name, block in (
+                        ("ensemble", self.fluvial.ensemble),
+                        ("small_rivers", self.fluvial.small_rivers),
+                    )
+                    if block is not None
+                },
             },
             "imperviousness": {"max_multiplier": self.imperviousness.max_multiplier},
             "pluvial_susceptibility": (

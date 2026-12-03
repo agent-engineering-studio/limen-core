@@ -207,6 +207,15 @@ class DynamicInputs(_Frozen):
     # V1.5 — per-cell in-situ aggregate. Absent on cells without sensors;
     # the engine then runs the pure V1 path for that cell.
     sensor_features: SensorFeatures | None = None
+    #: The GloFAS evidence of the node's river (#26), from
+    #: :func:`limen_core.flood.fluvial_evidence`: the share of the ensemble
+    #: members at the level the peak reaches, the runs in a row that forecast
+    #: it, and the size of the river (``glofas_ewds.trust(...).size``). Read
+    #: only by the flood engine's ``fluvial.ensemble`` and
+    #: ``fluvial.small_rivers`` blocks. ``None`` = not read.
+    river_members_share: float | None = Field(default=None, ge=0.0, le=1.0)
+    river_runs_in_a_row: int | None = Field(default=None, ge=0)
+    river_size: Literal["large", "medium", "small", "none"] | None = None
 
 
 class CellFeatureBundle(_Frozen):
@@ -729,6 +738,17 @@ class FloodBreakdown(HazardBreakdown):
     post_fire_multiplier: float = Field(default=1.0, ge=1.0)
     months_since_fire: float | None = Field(default=None, ge=0.0)
 
+    #: The GloFAS checks of the fluvial branch (#26), ``None`` when the
+    #: ``fluvial.ensemble`` and ``fluvial.small_rivers`` blocks are both off.
+    #: The trigger before them, the reasons of :func:`limen_core.flood.hold_back`
+    #: acted on, and one signal per block on: ``accordo_ensemble`` (False: the
+    #: branch was discounted) and ``fiume_visibile`` (False: a river too small,
+    #: or none, so the branch was set to 0 and the pluvial path speaks; or a
+    #: size not known).
+    fluvial_unweighted: float | None = Field(default=None, ge=0.0, le=1.0)
+    fluvial_hold_back: tuple[str, ...] | None = None
+    segnali_fiume: dict[str, bool] | None = None
+
     def components(self) -> dict[str, float]:
         return {
             "Suscettibilità": self.susceptibility,
@@ -757,6 +777,10 @@ class FloodBreakdown(HazardBreakdown):
                 for k, v in (
                     ("rain_observed_years", self.rain_observed_years),
                     ("rain_ahead_mm", self.rain_ahead_mm),
+                    # #26: only with the GloFAS blocks on.
+                    ("fluvial_unweighted", self.fluvial_unweighted),
+                    ("fluvial_hold_back", self.fluvial_hold_back),
+                    ("segnali_fiume", self.segnali_fiume),
                 )
                 if v is not None
             },
@@ -775,7 +799,40 @@ class FloodBreakdown(HazardBreakdown):
         return self.rain_mm is not None or self.discharge_ratio is not None
 
     def segnali(self) -> dict[str, bool]:
-        return {"pioggia": self.rain_mm is not None, "portata": self.discharge_ratio is not None}
+        return {
+            "pioggia": self.rain_mm is not None,
+            "portata": self.discharge_ratio is not None,
+            **(self.segnali_fiume or {}),
+        }
+
+    def affidabilita(self) -> Reliability | None:
+        if not self.segnali_fiume:
+            return super().affidabilita()
+        segnali = self.segnali()
+        mancanti = tuple(
+            _MOTIVI_FIUME.get(nome, f"{nome} non arrivato")
+            for nome, ok in segnali.items()
+            if not ok
+        )
+        if not self.measured():
+            return Reliability.not_measured(*mancanti)
+        return Reliability.of(sum(segnali.values()) / len(segnali), *mancanti)
+
+    @classmethod
+    def from_factors(cls, payload: dict[str, Any]) -> Self:
+        raw = dict(payload)
+        if isinstance(raw.get("fluvial_hold_back"), list):
+            raw["fluvial_hold_back"] = tuple(raw["fluvial_hold_back"])
+        return super().from_factors(raw)
+
+
+#: Why a GloFAS check of the flood breakdown lowers the reliability (#26).
+_MOTIVI_FIUME: dict[str, str] = {
+    "accordo_ensemble": "ensemble GloFAS poco concorde o alla prima corsa: ramo fluviale scontato",
+    "fiume_visibile": (
+        "fiume troppo piccolo per GloFAS, assente o di taglia ignota: vale il ramo pluviale"
+    ),
+}
 
 
 #: The concrete breakdowns, discriminated by ``hazard_type``. Pydantic needs
