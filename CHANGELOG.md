@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-03
+
+### Changed
+
+- `ingv-shakemap~=0.6.0` (was `~=0.5.0`): 0.6.0 moves onto `limen-common`
+  (shared retry policy with `Retry-After` and a 60 s cap, the shared
+  `ITALY` box, `INGV_SHAKEMAP_DATA_DIR`) and adds `sample_pga` (sigma and
+  map status per point) and `estimate_pga` (Bindi et al. 2011 when there is
+  no ShakeMap, `estimated=True`). `Facts.history`, the only part limen-core
+  uses, is unchanged.
+
 ## [0.11.2] - 2026-12-03
 
 ### Changed
