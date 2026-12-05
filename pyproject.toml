@@ -46,7 +46,7 @@ evidence = [
     "glofas-ewds~=0.6.0",
     "copernicus-ems[geo]~=0.14.0",
     "egms-client[raster,tables]~=0.13.0",
-    "imageserver-export~=0.4.0",
+    "imageserver-export~=0.5.0",
     "httpx>=0.27",
 ]
 # limen_core.terrain: upslope area, slope and TWI of a DEM, on numpy arrays.
@@ -91,7 +91,7 @@ measure = [
     "pyproj>=3.6",
     "limen-core[dem]",
     "rasterio>=1.3",
-    "imageserver-export~=0.4.0",
+    "imageserver-export~=0.5.0",
     "httpx>=0.27",
 ]
 

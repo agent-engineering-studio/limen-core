@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `imageserver-export` 0.5.0 (`~=0.5.0`): a reviewed layer catalog
+  (`eea_layer`), whose `valid_range` `area_summary` uses when none is
+  passed. The `land_cover` reading still passes `[0, 100]` for its
+  percentage layers itself (tree cover is not catalogued yet), so its
+  numbers do not change.
+
 - `rainfall-thresholds` 0.7.1 (`~=0.7.1`): a threshold refuses non-finite
   numbers. A NaN or infinite rain intensity or duration reaching
   `caine_excess` now raises `ValueError` instead of giving NaN or `+inf`;
