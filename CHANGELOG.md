@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `rainfall-thresholds` 0.7.1 (`~=0.7.1`): a threshold refuses non-finite
+  numbers. A NaN or infinite rain intensity or duration reaching
+  `caine_excess` now raises `ValueError` instead of giving NaN or `+inf`;
+  a dry event still scores 0.
+
 ### Added
 
 - `limen_core.terrain` (#28): the TWI of a DEM, not only of a point. Pure

@@ -116,7 +116,8 @@ def caine_excess(
     excess = _threshold(caine, macroregion, alpha_factor).exceedance(
         event.intensity_mm_h, event.duration_hours
     )
-    # -inf (a dry event) goes to zero; +inf from a corrupt series stays.
+    # -inf (a dry event) goes to zero; a non-finite intensity or duration
+    # from a corrupt series is refused by rainfall-thresholds (ValueError).
     return excess if excess > 0.0 else 0.0
 
 
