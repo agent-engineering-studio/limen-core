@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `fwi-chain~=2.2` (was `~=2.1`): 2.2.0 checks the chronology of a walk
+  (`walk_chain` refuses repeated or out-of-order days and a start not before
+  the first day) and counts elapsed calendar days apart from the days
+  advanced. limen-core uses `quantiles`, `percentile` and `node_ceiling`,
+  which give the same numbers.
+
 - `egms-client` 0.13.1 (`~=0.13.1`): a CLMS token endpoint that answers
   with a web page instead of JSON is named for what it is (it refuses the
   request whatever the key), quoting the page's title instead of its HTML

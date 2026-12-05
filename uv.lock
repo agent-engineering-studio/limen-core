@@ -500,14 +500,14 @@ wheels = [
 
 [[package]]
 name = "fwi-chain"
-version = "2.1.0"
+version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "limen-common" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/41/3f58b5c4c63372a64fd966180a3703fb5f0ab21696c63a8ddbf816548ad8/fwi_chain-2.1.0.tar.gz", hash = "sha256:403c101f10c0130814eb9f16b9b207c42bb937a4587b3af3c94009b2fd3eb7ba", size = 41045, upload-time = "2026-12-03T10:31:08.028Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6b/e2/0ab5efc20f2e219d49f431abc359a20cda850f67301da4f98a63d9878af9/fwi_chain-2.2.0.tar.gz", hash = "sha256:c1bd1ed3b2663ce0732bb8819fbb750ca53d3d02657e1e1ff25173baf58911fa", size = 42118, upload-time = "2026-12-05T17:06:34.965Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3c/5c/97b95314217ad1b49d74b5a40d7eadf9475593cdde037747ce2d7e931926/fwi_chain-2.1.0-py3-none-any.whl", hash = "sha256:dd9f8d5f5cc009174abccb9fdc3b8d14bc1ebb1bee59d4e2312769f44020a9b5", size = 40447, upload-time = "2026-12-03T10:31:06.956Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/86/393a59b384a92f4e6ef4867d298f1ba3589a52be7f0c19a15bb41b65a4fe/fwi_chain-2.2.0-py3-none-any.whl", hash = "sha256:5fd4bcd09942207993bfeda3b1c41371b144dfd76f0e78c5d08b97638279368f", size = 41526, upload-time = "2026-12-05T17:06:33.924Z" },
 ]
 
 [[package]]
@@ -850,7 +850,7 @@ requires-dist = [
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.13.1" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.13.0" },
-    { name = "fwi-chain", specifier = "~=2.1" },
+    { name = "fwi-chain", specifier = "~=2.2" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
     { name = "icon2i", marker = "extra == 'evidence'", specifier = "~=0.1.0" },

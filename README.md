@@ -168,7 +168,7 @@ Next:
 2. the scoring engines take the joins as inputs where they now read Limen's
    own numbers, and their Italian names are cleaned up a piece at a time.
 
-It depends on pydantic, PyYAML, `rainfall-thresholds` 0.7, `fwi-chain` 2.1 and
+It depends on pydantic, PyYAML, `rainfall-thresholds` 0.7, `fwi-chain` 2.2 and
 `limen-common` 0.1, the pins in `pyproject.toml`.
 The other libraries are not imported: the joins take anything shaped like
 their types (a rain source, a hotspot, a perimeter, a credibility, the water

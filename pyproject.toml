@@ -26,7 +26,7 @@ dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "rainfall-thresholds~=0.7.1",
-    "fwi-chain~=2.1",
+    "fwi-chain~=2.2",
     "limen-common~=0.1",
 ]
 
