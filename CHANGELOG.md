@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `egms-client` 0.13.1 (`~=0.13.1`): a CLMS token endpoint that answers
+  with a web page instead of JSON is named for what it is (it refuses the
+  request whatever the key), quoting the page's title instead of its HTML
+  (egms-client#55). No change to the data or the API limen-core reads.
+
 - `imageserver-export` 0.5.0 (`~=0.5.0`): a reviewed layer catalog
   (`eea_layer`), whose `valid_range` `area_summary` uses when none is
   passed. The `land_cover` reading still passes `[0, 100]` for its
