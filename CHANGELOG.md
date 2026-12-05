@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `dpc-radar` 0.9.1 in the lock (the constraint `~=0.9.0` already allows it):
+  no library change, only its rain map and development dependencies.
+
 - `imageserver-export` 0.5.0 (`~=0.5.0`): a reviewed layer catalog
   (`eea_layer`), whose `valid_range` `area_summary` uses when none is
   passed. The `land_cover` reading still passes `[0, 100]` for its

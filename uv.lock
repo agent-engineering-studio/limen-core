@@ -427,7 +427,7 @@ wheels = [
 
 [[package]]
 name = "dpc-radar"
-version = "0.9.0"
+version = "0.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -435,9 +435,9 @@ dependencies = [
     { name = "numpy" },
     { name = "rasterio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/93/8319541c7a0f4941b9c3fa49a9748d3eb8d3cdfbd7ed06488e45453226ff/dpc_radar-0.9.0.tar.gz", hash = "sha256:15a18fbb4a8b51bc5a2fb1546af92ba6c001d91179e39adda7b1c0435ee0d64e", size = 2565627, upload-time = "2026-12-03T10:38:46.07Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/cc/5774106478ab73519384f03cf7ccfe916f91abd9923ec6273355152d4f14/dpc_radar-0.9.1.tar.gz", hash = "sha256:52ce58f79ba1a196ea2728d7e7728e967659813f5ac23836719b8f2c394a37d6", size = 2565628, upload-time = "2026-12-05T13:54:24.051Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5e/06/f7af9bf9c868c2e894a0ec9f794604ce389942d8fae3f13637b509bff110/dpc_radar-0.9.0-py3-none-any.whl", hash = "sha256:b3ca7f0f5b95bacc7104fd2937ba71934f5551c1b91231abe718d88ee94d2fc2", size = 2546082, upload-time = "2026-12-03T10:38:44.25Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/cb/03c06f741f5af261d489cd2b64c672f61ef8a6a0d6e2fa2afbac6b20f46e/dpc_radar-0.9.1-py3-none-any.whl", hash = "sha256:fecde50934c8943f5bd580e1367d8fc6195feb88ac6fd6e9e571ca8d4783467d", size = 2546080, upload-time = "2026-12-05T13:54:22.201Z" },
 ]
 
 [package.optional-dependencies]
