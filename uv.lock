@@ -583,7 +583,7 @@ wheels = [
 
 [[package]]
 name = "icon2i"
-version = "0.1.1"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -591,9 +591,9 @@ dependencies = [
     { name = "numpy" },
     { name = "rasterio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5b/ef/372078703b960edf604fcefa8efcdd89f6ce5aa71eacc9fba088d3222a5f/icon2i-0.1.1.tar.gz", hash = "sha256:7eb1b211fef6fa4233047e40419b1da20ffab96cec7e811d590c26b0b58d41bf", size = 24685, upload-time = "2026-12-03T11:09:40.134Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/2f/6680413cb7516d02113286202279d5d2410523aea986c37f87eb2e792eaa/icon2i-0.2.0.tar.gz", hash = "sha256:864b89e3b5409b20192e938354294da5bd904f711af4a58cb460870ffcf12709", size = 50182, upload-time = "2026-12-05T18:40:26.904Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/c2/47d5b05ab7513efc96e69358b6e5c15303b5835e4751be59f59c099e48ab/icon2i-0.1.1-py3-none-any.whl", hash = "sha256:70e4631f461ca8a140ba018532f79c9d1b8f7cb9ffb6b04e00757e7db2d2d752", size = 20851, upload-time = "2026-12-03T11:09:38.491Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/bd/58c0915986016bac8dc69778d4294b9bc2424a85016cd81e430058e0053f/icon2i-0.2.0-py3-none-any.whl", hash = "sha256:1c88c80105592edaf0cc2897a647d8e6fbc874f5169ee4a5b7ced57050ba6acd", size = 48221, upload-time = "2026-12-05T18:40:25.749Z" },
 ]
 
 [[package]]
@@ -853,7 +853,7 @@ requires-dist = [
     { name = "fwi-chain", specifier = "~=2.2" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
-    { name = "icon2i", marker = "extra == 'evidence'", specifier = "~=0.1.0" },
+    { name = "icon2i", marker = "extra == 'evidence'", specifier = "~=0.2.0" },
     { name = "imageserver-export", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },

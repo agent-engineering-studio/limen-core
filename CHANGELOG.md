@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
   advanced. limen-core uses `quantiles`, `percentile` and `node_ceiling`,
   which give the same numbers.
 
+- `icon2i` 0.2.0 (`~=0.2.0`): the `TOT_PREC` file of `model_rain` is checked
+  before it is kept (the run asked, the accumulation since the start, the grid
+  of ICON-2I, all 73 hours), with a manifest and its SHA-256; a run still being
+  written is skipped for the one before; a total that falls by more than the
+  rounding of the file is not known (`None` at the cell) instead of 0; 72 hours
+  at a cell are read in one pass of the file. `Run.hourly` keeps its signature;
+  its answer may now leave out an hour the run does not hold whole.
+
 - `egms-client` 0.13.1 (`~=0.13.1`): a CLMS token endpoint that answers
   with a web page instead of JSON is named for what it is (it refuses the
   request whatever the key), quoting the page's title instead of its HTML
