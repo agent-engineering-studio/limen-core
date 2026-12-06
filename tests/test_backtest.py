@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -19,6 +20,7 @@ from limen_core.backtest import (
     Event,
     Labelled,
     Observed,
+    Report,
     Sample,
     backtest,
     basin_stratum,
@@ -459,7 +461,14 @@ def test_fire_events_from_perimeters_and_detections() -> None:
     ]
     events = perimeter_events(perimeters, cells_of=lambda g: ["x", "y"])
     assert events == [
-        Event("effis:modis:p", "fire", datetime(2024, 8, 2, tzinfo=UTC), ("x", "y"), "effis")
+        Event(
+            "effis:modis:p",
+            "fire",
+            datetime(2024, 8, 2, tzinfo=UTC),
+            ("x", "y"),
+            "effis",
+            earliest=datetime(2024, 8, 1, tzinfo=UTC),
+        )
     ]
     detections = [
         Detection(15.0, 40.0, date(2024, 8, 1), 12.0, 0),
@@ -470,6 +479,7 @@ def test_fire_events_from_perimeters_and_detections() -> None:
     assert len(seen) == 1
     assert seen[0].cells == ("15,40",)
     assert seen[0].at == datetime(2024, 8, 2, tzinfo=UTC)
+    assert seen[0].earliest == datetime(2024, 8, 1, tzinfo=UTC)
 
 
 # --------------------------------------------------------------------------- strict protocol (#62)
@@ -570,3 +580,110 @@ def test_eligibility_missing_scores_fail_coverage() -> None:
     assert report.not_scored == 1
     e = eligibility(report, min_coverage=0.9)
     assert e.checks["coverage"] is False
+
+
+# ------------------------------------------------------------ interval-censored events (#63)
+
+ROME = ZoneInfo("Europe/Rome")
+
+
+def _day_event(cell: str, day: date, *, tz: ZoneInfo = ROME) -> Event:
+    """A day-only event: the interval from midnight to midnight, local."""
+    first = datetime(day.year, day.month, day.day, tzinfo=tz).astimezone(UTC)
+    nxt = day + timedelta(days=1)
+    last = datetime(nxt.year, nxt.month, nxt.day, tzinfo=tz).astimezone(UTC)
+    return Event(f"{cell}-{day}", "landslide", last, (cell,), "t", earliest=first)
+
+
+def test_a_forecast_on_the_event_day_is_not_proven_ahead() -> None:
+    """18:00 in Rome on the recorded day: before the convention, maybe after the event."""
+    e = _day_event("a", date(2024, 10, 3))
+    s = Sample("a", datetime(2024, 10, 3, 18, tzinfo=ROME), None)
+    [latest] = label_samples([s], [e], horizon=DAY)
+    assert latest.label is True and latest.lead_hours == pytest.approx(6.0)
+    [interval] = label_samples([s], [e], horizon=DAY, timing="interval")
+    assert interval.label is None and interval.ambiguous
+    assert interval.lead_hours is None
+
+
+def test_the_day_before_is_a_guaranteed_case_with_the_lead_it_surely_had() -> None:
+    e = _day_event("a", date(2024, 10, 3))
+    s = Sample("a", datetime(2024, 10, 2, 12, tzinfo=ROME), None)
+    [x] = label_samples([s], [e], horizon=timedelta(hours=48), timing="interval")
+    assert x.label is True and not x.ambiguous
+    assert x.lead_hours == pytest.approx(12.0)  # to midnight, not to the end of the day
+    [old] = label_samples([s], [e], horizon=timedelta(hours=48))
+    assert old.lead_hours == pytest.approx(36.0)  # the upper bound
+
+
+def test_an_interval_past_the_horizon_is_ambiguous_not_a_control() -> None:
+    e = _day_event("a", date(2024, 10, 3))
+    s = Sample("a", datetime(2024, 10, 2, 12, tzinfo=ROME), None)
+    # A 24 h horizon ends at noon of the event day: the event may be inside or after.
+    [x] = label_samples([s], [e], horizon=DAY, timing="interval")
+    assert x.label is None and x.ambiguous
+    # Well before: a control in both modes.
+    far = Sample("a", datetime(2024, 9, 20, 12, tzinfo=ROME), None)
+    assert label_samples([far], [e], horizon=DAY, timing="interval")[0].label is False
+
+
+@pytest.mark.parametrize(
+    ("day", "hours"),
+    [(date(2024, 3, 31), 23), (date(2024, 10, 27), 25), (date(2024, 6, 1), 24)],
+)
+def test_daylight_saving_days_have_their_own_length(day: date, hours: int) -> None:
+    e = _day_event("a", day)
+    assert e.earliest is not None
+    assert (e.at - e.earliest) == timedelta(hours=hours)
+    before = Sample("a", e.earliest - timedelta(minutes=1), None)
+    [x] = label_samples([before], [e], horizon=timedelta(hours=hours + 1), timing="interval")
+    assert x.label is True and x.lead_hours == pytest.approx(1 / 60)
+
+
+def test_exact_events_give_the_same_labels_in_both_modes() -> None:
+    samples, events = _world()
+    a = label_samples(samples, events, horizon=DAY)
+    b = label_samples(samples, events, horizon=DAY, timing="interval")
+    assert [(x.label, x.lead_hours, x.event_id) for x in a] == [
+        (x.label, x.lead_hours, x.event_id) for x in b
+    ]
+    assert not any(x.ambiguous for x in b)
+
+
+def test_bad_timings_and_inverted_intervals_are_refused() -> None:
+    e = Event("x", "landslide", at(1), ("a",), "t", earliest=at(2))
+    with pytest.raises(ValueError, match="earliest"):
+        label_samples([Sample("a", at(0), None)], [e], horizon=DAY, timing="interval")
+    with pytest.raises(ValueError, match="timing"):
+        label_samples([], [], horizon=DAY, timing="exact")  # type: ignore[arg-type]  # the refusal under test
+
+
+def test_backtest_counts_ambiguous_apart_and_never_as_controls() -> None:
+    """Day-only events, samples every 6 h: the conservative report has fewer cases."""
+    samples: list[Sample[float | None]] = []
+    events: list[Event] = []
+    for d in range(20):
+        events.append(_day_event("a", date(2024, 1, 1) + timedelta(days=3 * d)))
+    for h in range(0, 24 * 60, 6):
+        when = datetime(2024, 1, 1, tzinfo=UTC) + timedelta(hours=h)
+        samples.append(Sample("a", when, 0.5 + (h % 24) / 100))
+    common: dict[str, Any] = {
+        "start": datetime(2024, 1, 1, tzinfo=UTC),
+        "end": datetime(2024, 3, 1, tzinfo=UTC),
+        "split_at": datetime(2024, 1, 31, tzinfo=UTC),
+        "horizon": DAY,
+        "load": 0.3,
+        "strict": True,
+    }
+    old = backtest(samples, events, _scores, **common)
+    new = backtest(samples, events, _scores, timing="interval", **common)
+    assert (old.timing, old.ambiguous) == ("latest", 0)
+    assert new.timing == "interval" and new.ambiguous > 0
+
+    def total(r: Report) -> int:
+        labelled = r.test.cases + r.test.controls + r.train.cases + r.train.controls
+        return labelled + r.embargoed + r.not_scored + r.not_observed + r.ambiguous
+
+    assert total(new) == total(old) == len(samples)
+    assert new.test.cases <= old.test.cases
+    assert new.test.controls <= old.test.controls
