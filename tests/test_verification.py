@@ -341,3 +341,123 @@ def test_a_moderate_background_is_not_a_warning() -> None:
     out = v.event_outcome(record)
     assert out.verdict == "missed"
     assert v.lead_above_background(record) is None
+
+
+# --------------------------------------------------------------------------- strict budget (#62)
+
+
+def test_strict_cutoff_six_distinct_values_at_ten_percent_fires_nothing() -> None:
+    """round(0.6) = 1 fires 1/6 = 16.7 % > 10 %; floor(0.6) = 0 fires nothing."""
+    values = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4]
+    assert v.cutoff_at_most([values], 0.1) == 0.9  # the historical parity
+    b = v.strict_cutoff([values], 0.1)
+    assert (b.cutoff, b.n, b.budget, b.fired, b.excluded) == (math.inf, 6, 0, 0, 0)
+    assert b.fired_share == 0.0
+
+
+def test_strict_cutoff_ties_rise_and_never_exceed_the_budget() -> None:
+    b = v.strict_cutoff([[0.9, 0.3, 0.3, 0.3, 0.3, 0.1]], 2 / 6)
+    assert (b.cutoff, b.budget, b.fired) == (0.9, 2, 1)
+    b = v.strict_cutoff([[0.5, 0.5, 0.5]], 2 / 3)
+    assert (b.cutoff, b.budget, b.fired) == (math.inf, 2, 0)
+
+
+def test_strict_cutoff_zero_never_fires_and_unmeasured_is_excluded() -> None:
+    b = v.strict_cutoff([[0.0, 0.0, 0.0, 0.0], [None, math.nan, math.inf]], 0.5)
+    assert (b.cutoff, b.n, b.budget, b.fired, b.excluded) == (math.inf, 4, 2, 0, 3)
+    b = v.strict_cutoff([[0.7, 0.2, 0.0, 0.0]], 0.5)
+    assert (b.cutoff, b.fired) == (0.2, 2)
+    assert v.strict_cutoff([], 0.5).fired_share is None
+
+
+def test_strict_cutoff_reads_the_share_as_written() -> None:
+    """0.29 * 100 is 28.999999999999996 in binary: the budget is still 29."""
+    values = [float(i + 1) for i in range(100)]
+    b = v.strict_cutoff([values], 0.29)
+    assert (b.budget, b.fired, b.cutoff) == (29, 29, 72.0)
+    assert v.strict_cutoff([values], 0.1).budget == 10
+    assert v.strict_cutoff([values], 1.0).fired == 100
+
+
+@pytest.mark.parametrize("share", [-0.1, 1.5, math.nan, math.inf])
+def test_strict_cutoff_rejects_a_share_outside_zero_one(share: float) -> None:
+    with pytest.raises(ValueError, match="share"):
+        v.strict_cutoff([[0.5]], share)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_strict_cutoff_agrees_with_the_old_one_when_the_budget_is_whole(seed: int) -> None:
+    rnd = random.Random(seed)
+    n = rnd.randint(10, 200)
+    values = [round(rnd.random(), 2) for _ in range(n)]
+    k = rnd.randint(1, n)
+    share = k / n
+    b = v.strict_cutoff([values], share)
+    assert b.fired <= b.budget <= k
+    if b.budget == k:
+        assert b.cutoff == v.cutoff_at_most([values], share)
+
+
+# --------------------------------------------------------------------------- exact recall (#62)
+
+
+def test_recall_cutoff_two_positives_at_ninety_percent_catches_both() -> None:
+    labels, scores = [True, True], [0.2, 0.8]
+    assert v.threshold_for_recall(labels, scores, 0.9) == pytest.approx(0.26)  # parity
+    r = v.recall_cutoff(labels, scores, 0.9)
+    assert r is not None
+    assert (r.threshold, r.caught, r.positives, r.recall) == (0.2, 2, 2, 1.0)
+
+
+def test_recall_cutoff_is_the_highest_threshold_that_reaches_the_target() -> None:
+    labels = [True] * 5 + [False] * 3
+    scores = [0.9, 0.7, 0.7, 0.4, 0.1, 0.95, 0.5, 0.0]
+    r = v.recall_cutoff(labels, scores, 0.5)
+    assert r is not None
+    # ceil(2.5) = 3: the third highest event is 0.7, and its tie is caught too.
+    assert (r.threshold, r.caught) == (0.7, 3)
+    assert r.recall >= 0.5
+
+
+def test_recall_cutoff_endpoints_ties_and_unmeasured() -> None:
+    assert v.recall_cutoff([False, False], [0.1, 0.2], 0.5) is None
+    assert v.recall_cutoff([True, True], [None, math.nan], 0.5) is None
+    r = v.recall_cutoff([True, True, True], [0.3, 0.3, None], 1.0)
+    assert r is not None and (r.threshold, r.caught, r.positives, r.excluded) == (0.3, 2, 2, 1)
+    r = v.recall_cutoff([True], [0.3], 0.0)
+    assert r is not None and (r.threshold, r.caught) == (math.inf, 0)
+    with pytest.raises(ValueError, match="recall"):
+        v.recall_cutoff([True], [0.3], 1.2)
+    with pytest.raises(ValueError):
+        v.recall_cutoff([True], [0.3, 0.4], 0.5)
+
+
+# ---------------------------------------------------------------- unknown is not zero (#62)
+
+
+def test_paired_auc_leaves_unmeasured_scores_out() -> None:
+    assert v.paired_auc([([0.9, math.nan], [0.1, None])]) == (1.0, 1)
+    assert v.paired_auc([([math.nan], [0.1])]) == (None, 0)
+
+
+def test_stratified_auc_weights_the_pairs_it_really_holds() -> None:
+    scores = [0.9, math.nan, 0.1, 0.2, 0.8, 0.3]
+    labels = [True, True, False, True, False, False]
+    strata = ["a", "a", "a", "b", "b", "b"]
+    # a: 1 case x 1 control -> 1.0; b: 1 case x 2 controls -> 0.0
+    value, used = v.stratified_auc(scores, labels, strata)
+    assert value == pytest.approx(1 / 3) and used == 2
+
+
+def test_contingency_does_not_count_an_unmeasured_case_as_quiet() -> None:
+    t = v.Contingency.at([True, True, False, False], [0.9, math.nan, None, 0.1], threshold=0.5)
+    assert (t.hits, t.misses, t.false_alarms, t.correct_negatives, t.excluded) == (1, 0, 0, 1, 2)
+    assert t.hit_rate == 1.0
+
+
+@pytest.mark.parametrize("p", [-0.01, 1.01, math.nan])
+def test_brier_and_reliability_refuse_what_is_not_a_probability(p: float) -> None:
+    with pytest.raises(ValueError, match="probability"):
+        v.brier([True], [p])
+    with pytest.raises(ValueError, match="probability"):
+        v.reliability_bins([(p, True)])

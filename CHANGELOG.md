@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Strict benchmark gates (#62, Limen #826):
+  - `verification.strict_cutoff`, the alert budget that never exceeds
+    `floor(share * n)`. Ties rise to the next distinct value, and it reports
+    `n`, `budget`, `fired`, `excluded` and the `unit` of the denominator, so
+    cell-hours, samples and municipality-days are never confused. The share
+    is read as the ratio it was meant to be (`0.29` → 29/100, `2/6` → 1/3),
+    not through binary floating point.
+  - `verification.recall_cutoff`, the exact empirical operating point for a
+    recall (order statistics, ties caught). It returns the positives counted
+    and those excluded for having no score.
+  - `backtest(..., strict=True)`: the cutoff is chosen on the train only,
+    with the strict budget. With no scored train sample it is `inf` and
+    `cutoff_from="none"`: the test is never used to choose it.
+    `Report.strict` and `Report.budget` say how the cutoff was made.
+  - `backtest.eligibility`: strict mode, independent cutoff, test load,
+    coverage and the calibration's gates. A check with no result is not a
+    pass, and `promotable` is true only when all passed.
+
+### Changed
+
+- Not measured is not a loss, nor a quiet case:
+  - `paired_auc` and `stratified_auc` leave out `None`, NaN and infinite
+    scores; a stratum weighs the pairs it really holds.
+  - `Contingency.at` counts such cases in the new field `excluded` instead
+    of as not warned.
+  - On finite inputs every answer is unchanged.
+- `brier` and `reliability_bins` refuse a value outside `[0, 1]` or not
+  finite (`ValueError`): it was silently scored.
+- `cutoff_at_most`, `cutoff_for_share` and `threshold_for_recall` keep their
+  answers, for parity with the results already published. Their docs now say
+  where they differ from the strict functions:
+  - `round` can exceed the share: six distinct values at 10 % fire one, 16.7 %;
+  - the interpolated quantile does not guarantee the recall: events at
+    `[0.2, 0.8]` with target 0.9 give 0.26, which catches one of two.
+
 ### Changed
 
 - `fwi-chain~=2.2` (was `~=2.1`): 2.2.0 checks the chronology of a walk
