@@ -26,6 +26,19 @@ All notable changes to this project are documented here. The format follows
     coverage and the calibration's gates. A check with no result is not a
     pass, and `promotable` is true only when all passed.
 
+- Interval-censored event times (#63):
+  - `Event.earliest`, with `at` still the latest instant (the source's
+    convention). The IdroGeo landslides with no time, the EFFIS perimeters
+    and the FIRMS detections now carry `earliest`: midnight in Rome for
+    IdroGeo, in UTC for the others. 23- and 25-hour DST days are kept as
+    they are.
+  - `label_samples(..., timing="interval")`: a case only when the event
+    surely follows the sample within the horizon, with the lead it surely
+    had (from `earliest`). A sample whose horizon an event's interval only
+    overlaps is `None` with `ambiguous=True`, never a control. The default
+    `timing="latest"` is the retrospective convention and is unchanged.
+  - `backtest(..., timing=...)`, with `Report.timing` and `Report.ambiguous`.
+
 ### Changed
 
 - Not measured is not a loss, nor a quiet case:
