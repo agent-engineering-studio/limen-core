@@ -52,12 +52,14 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from limen_core.verification import (
+    BudgetCutoff,
     Contingency,
     ReliabilityBin,
     auc,
     brier,
     cutoff_at_most,
     reliability_bins,
+    strict_cutoff,
 )
 from limen_core.wildfire import VEGETATION_FIRE, Detection, Perimeter
 
@@ -316,8 +318,10 @@ class Report:
     #: Warn at ``score >= cutoff``; ``inf`` warns nothing.
     cutoff: float
     #: ``"train"``: chosen before the test. ``"test"``: no train sample had a
-    #: score, and the cutoff was chosen on the test itself (in sample).
-    cutoff_from: Literal["train", "test"]
+    #: score, and the cutoff was chosen on the test itself (in sample): an
+    #: exploratory result, never promotable. ``"none"``: strict mode with no
+    #: scored train sample, the cutoff is ``inf`` and the test is not evaluable.
+    cutoff_from: Literal["train", "test", "none"]
     train: Scores
     test: Scores
     #: The test cases of each lead band against every test control.
@@ -330,6 +334,10 @@ class Report:
     not_scored: int
     #: Train samples whose horizon reached past ``split_at``.
     embargoed: int
+    #: Built with ``strict=True``: budget ``floor(load * n)``, never on the test.
+    strict: bool = False
+    #: In strict mode, the budget the cutoff was chosen at, on the train.
+    budget: BudgetCutoff | None = None
 
 
 def _band_name(lo: float, hi: float) -> str:
@@ -349,6 +357,7 @@ def backtest[I](
     observed: Iterable[Observed] | None = None,
     lead_bands: Sequence[tuple[float, float]] = DEFAULT_LEAD_BANDS,
     probabilistic: bool = False,
+    strict: bool = False,
 ) -> Report:
     """Score the samples of ``[start, end)``, label them, split them at ``split_at``, measure.
 
@@ -358,6 +367,12 @@ def backtest[I](
     ``load`` is the ``carico_riferimento`` of the calibration's
     ``BacktestTargets`` when it has one. Without a scored train sample the
     cutoff is chosen on the test, and :attr:`Report.cutoff_from` says so.
+
+    ``strict=True`` is the protocol of Limen #826: the cutoff is
+    :func:`~limen_core.verification.strict_cutoff` on the train (``floor``,
+    never above ``load``), and without a scored train sample it is ``inf``
+    with ``cutoff_from="none"``: the test is never used to choose it.
+    :func:`eligibility` says whether such a report can be promoted.
     """
     for when, what in ((start, "start"), (end, "end"), (split_at, "split_at")):
         _aware(when, what)
@@ -392,8 +407,14 @@ def backtest[I](
         return [_Row(score_of[id(x)], bool(x.label), x.lead_hours, x.sample.strata) for x in group]
 
     train, test = rows(train_l), rows(test_l)
-    cutoff_from: Literal["train", "test"] = "train" if train else "test"
-    cutoff = cutoff_at_most([[r.score for r in (train or test)]], load)
+    budget: BudgetCutoff | None = None
+    cutoff_from: Literal["train", "test", "none"]
+    if strict:
+        budget = strict_cutoff([[r.score for r in train]], load, unit="sample")
+        cutoff, cutoff_from = budget.cutoff, ("train" if train else "none")
+    else:
+        cutoff_from = "train" if train else "test"
+        cutoff = cutoff_at_most([[r.score for r in (train or test)]], load)
 
     def scores(name: str, group: Sequence[_Row]) -> Scores:
         return measure(
@@ -435,6 +456,8 @@ def backtest[I](
         not_observed=not_observed,
         not_scored=not_scored,
         embargoed=embargoed,
+        strict=strict,
+        budget=budget,
     )
 
 
@@ -459,6 +482,67 @@ def check(report: Report, targets: BacktestTargets) -> dict[str, bool | None]:
         "lead_time": at_least(t.mean_lead_hours, targets.lead_time_hours_min),
         "discrimination": at_least(t.discrimination, targets.discriminazione_min),
     }
+
+
+@dataclass(frozen=True, slots=True)
+class Eligibility:
+    """Whether a report may support a promotion, check by check.
+
+    Each check is ``True`` (passed), ``False`` (failed) or ``None`` (not
+    measurable). ``promotable`` is ``True`` only when every check passed: a
+    check with no result is not a pass. ``reasons`` names every check that
+    did not pass.
+    """
+
+    checks: Mapping[str, bool | None]
+    reasons: tuple[str, ...]
+
+    @property
+    def promotable(self) -> bool:
+        return not self.reasons
+
+
+def eligibility(
+    report: Report,
+    targets: BacktestTargets | None = None,
+    *,
+    max_test_load: float | None = None,
+    min_coverage: float | None = None,
+) -> Eligibility:
+    """The checks a report must pass before its gates can mean anything.
+
+    - ``strict``: built with ``strict=True``;
+    - ``independent_cutoff``: the cutoff was chosen on the train;
+    - ``test_load``: the test fired at most ``max_test_load`` of its samples
+      (the report's ``target_load`` when not given);
+    - ``coverage``: the scored samples over the labelled ones, at least
+      ``min_coverage`` when given (missingness is the rest);
+    - the gates of :func:`check` against ``targets``, when given: a gate
+      that is not a target is left out, a gate with no measure is ``None``.
+    """
+    t = report.test
+    ceiling = report.target_load if max_test_load is None else max_test_load
+    labelled = t.cases + t.controls + report.train.cases + report.train.controls
+    labelled += report.embargoed + report.not_scored
+    coverage = (labelled - report.not_scored) / labelled if labelled else None
+    checks: dict[str, bool | None] = {
+        "strict": report.strict,
+        "independent_cutoff": report.cutoff_from == "train",
+        "test_load": None if t.load is None else t.load <= ceiling,
+    }
+    if min_coverage is not None:
+        checks["coverage"] = None if coverage is None else coverage >= min_coverage
+    if targets is not None:
+        gates = {
+            "hit_rate": targets.hit_rate_min,
+            "false_alarm_ratio": targets.far_max,
+            "lead_time": targets.lead_time_hours_min,
+            "discrimination": targets.discriminazione_min,
+        }
+        result = check(report, targets)
+        checks.update({k: result[k] for k, target in gates.items() if target is not None})
+    reasons = tuple(k for k, v in checks.items() if v is not True)
+    return Eligibility(checks, reasons)
 
 
 # --------------------------------------------------------------------------- strata
@@ -704,6 +788,7 @@ __all__ = [
     "BASIN_EDGES_KM2",
     "DEFAULT_LEAD_BANDS",
     "UNKNOWN",
+    "Eligibility",
     "Event",
     "Labelled",
     "Observed",
@@ -715,6 +800,7 @@ __all__ = [
     "basin_stratum",
     "check",
     "detection_events",
+    "eligibility",
     "ems_events",
     "ems_observed",
     "engine_scorer",

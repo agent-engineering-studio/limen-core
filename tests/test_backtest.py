@@ -6,6 +6,7 @@ libraries' own, built here by hand. No test opens a connection.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -23,6 +24,7 @@ from limen_core.backtest import (
     basin_stratum,
     check,
     detection_events,
+    eligibility,
     ems_events,
     ems_observed,
     engine_scorer,
@@ -468,3 +470,103 @@ def test_fire_events_from_perimeters_and_detections() -> None:
     assert len(seen) == 1
     assert seen[0].cells == ("15,40",)
     assert seen[0].at == datetime(2024, 8, 2, tzinfo=UTC)
+
+
+# --------------------------------------------------------------------------- strict protocol (#62)
+
+
+def test_strict_never_chooses_the_cutoff_on_the_test() -> None:
+    samples, events = _world()
+    report = backtest(
+        samples,
+        events,
+        _scores,
+        start=at(0),
+        end=at(20),
+        split_at=at(0),
+        horizon=DAY,
+        load=0.1,
+        strict=True,
+    )
+    assert report.cutoff_from == "none"
+    assert report.cutoff == math.inf
+    assert report.test.hits == 0
+    e = eligibility(report)
+    assert not e.promotable
+    assert "independent_cutoff" in e.reasons
+
+
+def test_strict_budget_is_floor_and_reports_its_denominator() -> None:
+    samples, events = _world()
+    report = backtest(
+        samples,
+        events,
+        _scores,
+        start=at(0),
+        end=at(20),
+        split_at=at(10),
+        horizon=DAY,
+        load=0.15,
+        strict=True,
+    )
+    assert report.cutoff_from == "train"
+    assert report.budget is not None
+    assert (report.budget.n, report.budget.budget, report.budget.unit) == (100, 15, "sample")
+    assert report.budget.fired <= report.budget.budget
+    assert report.cutoff == pytest.approx(0.9)
+    e = eligibility(report)
+    assert e.promotable and e.reasons == ()
+    assert e.checks == {"strict": True, "independent_cutoff": True, "test_load": True}
+
+
+def test_eligibility_a_gate_with_no_measure_is_not_a_pass() -> None:
+    samples, events = _world()
+    report = backtest(
+        samples,
+        events,
+        _scores,
+        start=at(0),
+        end=at(20),
+        split_at=at(10),
+        horizon=DAY,
+        load=0.15,
+        strict=True,
+    )
+    targets = BacktestTargets(
+        hit_rate_min=0.5, far_max=0.2, lead_time_hours_min=48.0, discriminazione_min=None
+    )
+    e = eligibility(report, targets, min_coverage=0.99)
+    assert e.checks["hit_rate"] is True
+    assert e.checks["lead_time"] is False
+    assert "discrimination" not in e.checks  # not a target, not a gate
+    assert e.checks["coverage"] is True
+    assert e.reasons == ("lead_time",)
+
+
+def test_eligibility_test_load_exceeded_and_legacy_report() -> None:
+    samples, events = _world()
+    legacy = backtest(
+        samples, events, _scores, start=at(0), end=at(20), split_at=at(10), horizon=DAY, load=0.15
+    )
+    e = eligibility(legacy, max_test_load=0.01)
+    assert e.checks["strict"] is False
+    assert e.checks["test_load"] is False
+    assert set(e.reasons) == {"strict", "test_load"}
+
+
+def test_eligibility_missing_scores_fail_coverage() -> None:
+    samples = [Sample("a", at(0), None), Sample("b", at(0), 0.5), Sample("c", at(2), 0.2)]
+    report = backtest(
+        samples,
+        [],
+        _scores,
+        start=at(0),
+        end=at(3),
+        split_at=at(1),
+        horizon=DAY,
+        load=0.5,
+        strict=True,
+    )
+    assert report.not_scored == 1
+    e = eligibility(report, min_coverage=0.9)
+    assert e.checks["coverage"] is False
