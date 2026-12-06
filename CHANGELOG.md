@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-06
+
 ### Added
 
 - Strict benchmark gates (#62, Limen #826):
