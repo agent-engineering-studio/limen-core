@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `dpc-radar` 0.9.1 in the lock (the constraint `~=0.9.0` already allows it):
+  no library change, only its rain map and development dependencies.
+
 ## [0.17.0] - 2026-12-06
 
 ### Added
