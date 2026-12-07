@@ -461,16 +461,16 @@ wheels = [
 
 [[package]]
 name = "egms-client"
-version = "0.13.0"
+version = "0.13.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "httpx" },
     { name = "limen-common", extra = ["http"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/b6/1c26fc9427e2626daab060392db46fe5c59203bb11fa5bbc48def01fd2d0/egms_client-0.13.0.tar.gz", hash = "sha256:bee1a60a3824e826bc59616f74ecb1bc433df157508f34d31dac2a374949d60e", size = 114852, upload-time = "2026-12-03T10:28:55.487Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7e/db/1e48bda7906a231d0666876673554af22bdc9ae1a148a903fa8d7f533cce/egms_client-0.13.1.tar.gz", hash = "sha256:be548ac93327ab348bf0bf1c1ec36704a976f464a8ac93712b14b37607551611", size = 115194, upload-time = "2026-12-05T13:55:19.538Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4a/d0/91c93156cb0bb66d0cb9e4d995105725244ee8328b1da7f005585cb510c0/egms_client-0.13.0-py3-none-any.whl", hash = "sha256:da15d5d915255cd2ca0c5ffe4545cfa1e63321f2dff9cd7b6f87475a5232ce02", size = 104729, upload-time = "2026-12-03T10:28:54.252Z" },
+    { url = "https://files.pythonhosted.org/packages/34/89/3f04dfc5f27c3e1662e6e07f5f215ca27c43b6f91dfb028f1f60273bd9cc/egms_client-0.13.1-py3-none-any.whl", hash = "sha256:3e45d9260fe0b93e6f863f2580132660cd4a1bb8fc6fa903fe8a3665dc2e8bfc", size = 105113, upload-time = "2026-12-05T13:55:18.064Z" },
 ]
 
 [package.optional-dependencies]
@@ -500,14 +500,14 @@ wheels = [
 
 [[package]]
 name = "fwi-chain"
-version = "2.1.0"
+version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "limen-common" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/41/3f58b5c4c63372a64fd966180a3703fb5f0ab21696c63a8ddbf816548ad8/fwi_chain-2.1.0.tar.gz", hash = "sha256:403c101f10c0130814eb9f16b9b207c42bb937a4587b3af3c94009b2fd3eb7ba", size = 41045, upload-time = "2026-12-03T10:31:08.028Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6b/e2/0ab5efc20f2e219d49f431abc359a20cda850f67301da4f98a63d9878af9/fwi_chain-2.2.0.tar.gz", hash = "sha256:c1bd1ed3b2663ce0732bb8819fbb750ca53d3d02657e1e1ff25173baf58911fa", size = 42118, upload-time = "2026-12-05T17:06:34.965Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3c/5c/97b95314217ad1b49d74b5a40d7eadf9475593cdde037747ce2d7e931926/fwi_chain-2.1.0-py3-none-any.whl", hash = "sha256:dd9f8d5f5cc009174abccb9fdc3b8d14bc1ebb1bee59d4e2312769f44020a9b5", size = 40447, upload-time = "2026-12-03T10:31:06.956Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/86/393a59b384a92f4e6ef4867d298f1ba3589a52be7f0c19a15bb41b65a4fe/fwi_chain-2.2.0-py3-none-any.whl", hash = "sha256:5fd4bcd09942207993bfeda3b1c41371b144dfd76f0e78c5d08b97638279368f", size = 41526, upload-time = "2026-12-05T17:06:33.924Z" },
 ]
 
 [[package]]
@@ -583,7 +583,7 @@ wheels = [
 
 [[package]]
 name = "icon2i"
-version = "0.1.1"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -591,9 +591,9 @@ dependencies = [
     { name = "numpy" },
     { name = "rasterio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5b/ef/372078703b960edf604fcefa8efcdd89f6ce5aa71eacc9fba088d3222a5f/icon2i-0.1.1.tar.gz", hash = "sha256:7eb1b211fef6fa4233047e40419b1da20ffab96cec7e811d590c26b0b58d41bf", size = 24685, upload-time = "2026-12-03T11:09:40.134Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/2f/6680413cb7516d02113286202279d5d2410523aea986c37f87eb2e792eaa/icon2i-0.2.0.tar.gz", hash = "sha256:864b89e3b5409b20192e938354294da5bd904f711af4a58cb460870ffcf12709", size = 50182, upload-time = "2026-12-05T18:40:26.904Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/c2/47d5b05ab7513efc96e69358b6e5c15303b5835e4751be59f59c099e48ab/icon2i-0.1.1-py3-none-any.whl", hash = "sha256:70e4631f461ca8a140ba018532f79c9d1b8f7cb9ffb6b04e00757e7db2d2d752", size = 20851, upload-time = "2026-12-03T11:09:38.491Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/bd/58c0915986016bac8dc69778d4294b9bc2424a85016cd81e430058e0053f/icon2i-0.2.0-py3-none-any.whl", hash = "sha256:1c88c80105592edaf0cc2897a647d8e6fbc874f5169ee4a5b7ced57050ba6acd", size = 48221, upload-time = "2026-12-05T18:40:25.749Z" },
 ]
 
 [[package]]
@@ -787,7 +787,7 @@ http = [
 
 [[package]]
 name = "limen-core"
-version = "0.16.0"
+version = "0.17.0"
 source = { editable = "." }
 dependencies = [
     { name = "fwi-chain" },
@@ -848,12 +848,12 @@ requires-dist = [
     { name = "copernicus-ems", extras = ["geo"], marker = "extra == 'evidence'", specifier = "~=0.14.0" },
     { name = "dpc-radar", extras = ["facts"], marker = "extra == 'evidence'", specifier = "~=0.9.0" },
     { name = "effis-client", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
-    { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.13.0" },
+    { name = "egms-client", extras = ["raster", "tables"], marker = "extra == 'evidence'", specifier = "~=0.13.1" },
     { name = "firms-client", marker = "extra == 'evidence'", specifier = "~=0.13.0" },
-    { name = "fwi-chain", specifier = "~=2.1" },
+    { name = "fwi-chain", specifier = "~=2.2" },
     { name = "glofas-ewds", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "httpx", marker = "extra == 'evidence'", specifier = ">=0.27" },
-    { name = "icon2i", marker = "extra == 'evidence'", specifier = "~=0.1.0" },
+    { name = "icon2i", marker = "extra == 'evidence'", specifier = "~=0.2.0" },
     { name = "imageserver-export", marker = "extra == 'evidence'", specifier = "~=0.5.0" },
     { name = "ingv-shakemap", marker = "extra == 'evidence'", specifier = "~=0.6.0" },
     { name = "ispra-idrogeo", marker = "extra == 'idrogeo'", specifier = "~=0.17.0" },
@@ -883,7 +883,7 @@ docs = [
     { name = "zensical", specifier = ">=0.1.0" },
 ]
 measure = [
-    { name = "egms-client", extras = ["raster", "tables"], specifier = "~=0.13.0" },
+    { name = "egms-client", extras = ["raster", "tables"], specifier = "~=0.13.1" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "imageserver-export", specifier = "~=0.5.0" },
     { name = "ispra-idrogeo", specifier = "~=0.17.0" },

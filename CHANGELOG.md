@@ -11,6 +11,79 @@ All notable changes to this project are documented here. The format follows
 - `dpc-radar` 0.9.1 in the lock (the constraint `~=0.9.0` already allows it):
   no library change, only its rain map and development dependencies.
 
+## [0.17.0] - 2026-12-06
+
+### Added
+
+- Strict benchmark gates (#62, Limen #826):
+  - `verification.strict_cutoff`, the alert budget that never exceeds
+    `floor(share * n)`. Ties rise to the next distinct value, and it reports
+    `n`, `budget`, `fired`, `excluded` and the `unit` of the denominator, so
+    cell-hours, samples and municipality-days are never confused. The share
+    is read as the ratio it was meant to be (`0.29` → 29/100, `2/6` → 1/3),
+    not through binary floating point.
+  - `verification.recall_cutoff`, the exact empirical operating point for a
+    recall (order statistics, ties caught). It returns the positives counted
+    and those excluded for having no score.
+  - `backtest(..., strict=True)`: the cutoff is chosen on the train only,
+    with the strict budget. With no scored train sample it is `inf` and
+    `cutoff_from="none"`: the test is never used to choose it.
+    `Report.strict` and `Report.budget` say how the cutoff was made.
+  - `backtest.eligibility`: strict mode, independent cutoff, test load,
+    coverage and the calibration's gates. A check with no result is not a
+    pass, and `promotable` is true only when all passed.
+
+- Interval-censored event times (#63):
+  - `Event.earliest`, with `at` still the latest instant (the source's
+    convention). The IdroGeo landslides with no time, the EFFIS perimeters
+    and the FIRMS detections now carry `earliest`: midnight in Rome for
+    IdroGeo, in UTC for the others. 23- and 25-hour DST days are kept as
+    they are.
+  - `label_samples(..., timing="interval")`: a case only when the event
+    surely follows the sample within the horizon, with the lead it surely
+    had (from `earliest`). A sample whose horizon an event's interval only
+    overlaps is `None` with `ambiguous=True`, never a control. The default
+    `timing="latest"` is the retrospective convention and is unchanged.
+  - `backtest(..., timing=...)`, with `Report.timing` and `Report.ambiguous`.
+
+### Changed
+
+- Not measured is not a loss, nor a quiet case:
+  - `paired_auc` and `stratified_auc` leave out `None`, NaN and infinite
+    scores; a stratum weighs the pairs it really holds.
+  - `Contingency.at` counts such cases in the new field `excluded` instead
+    of as not warned.
+  - On finite inputs every answer is unchanged.
+- `brier` and `reliability_bins` refuse a value outside `[0, 1]` or not
+  finite (`ValueError`): it was silently scored.
+- `cutoff_at_most`, `cutoff_for_share` and `threshold_for_recall` keep their
+  answers, for parity with the results already published. Their docs now say
+  where they differ from the strict functions:
+  - `round` can exceed the share: six distinct values at 10 % fire one, 16.7 %;
+  - the interpolated quantile does not guarantee the recall: events at
+    `[0.2, 0.8]` with target 0.9 give 0.26, which catches one of two.
+
+### Changed
+
+- `fwi-chain~=2.2` (was `~=2.1`): 2.2.0 checks the chronology of a walk
+  (`walk_chain` refuses repeated or out-of-order days and a start not before
+  the first day) and counts elapsed calendar days apart from the days
+  advanced. limen-core uses `quantiles`, `percentile` and `node_ceiling`,
+  which give the same numbers.
+
+- `icon2i` 0.2.0 (`~=0.2.0`): the `TOT_PREC` file of `model_rain` is checked
+  before it is kept (the run asked, the accumulation since the start, the grid
+  of ICON-2I, all 73 hours), with a manifest and its SHA-256; a run still being
+  written is skipped for the one before; a total that falls by more than the
+  rounding of the file is not known (`None` at the cell) instead of 0; 72 hours
+  at a cell are read in one pass of the file. `Run.hourly` keeps its signature;
+  its answer may now leave out an hour the run does not hold whole.
+
+- `egms-client` 0.13.1 (`~=0.13.1`): a CLMS token endpoint that answers
+  with a web page instead of JSON is named for what it is (it refuses the
+  request whatever the key), quoting the page's title instead of its HTML
+  (egms-client#55). No change to the data or the API limen-core reads.
+
 - `imageserver-export` 0.5.0 (`~=0.5.0`): a reviewed layer catalog
   (`eea_layer`), whose `valid_range` `area_summary` uses when none is
   passed. The `land_cover` reading still passes `[0, 100]` for its

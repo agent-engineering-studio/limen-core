@@ -50,14 +50,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from limen_core.verification import (
+    BudgetCutoff,
     Contingency,
     ReliabilityBin,
     auc,
     brier,
     cutoff_at_most,
     reliability_bins,
+    strict_cutoff,
 )
 from limen_core.wildfire import VEGETATION_FIRE, Detection, Perimeter
 
@@ -95,13 +98,33 @@ class Sample[I]:
 
 @dataclass(frozen=True, slots=True)
 class Event:
-    """One event that happened: when, which cells it touched, and where it was read."""
+    """One event that happened: when, which cells it touched, and where it was read.
+
+    ``at`` is the latest instant the event can have happened (the convention
+    of its source: the end of the day when only the day is known).
+    ``earliest`` is the first: ``None`` when ``at`` is exact. A day-only record
+    is the interval ``[earliest, at]``, and a forecast inside it cannot be
+    proven ahead of the event (#63).
+    """
 
     id: str
     hazard: str
     at: datetime
     cells: tuple[str, ...]
     source: str
+    earliest: datetime | None = None
+
+    @property
+    def first(self) -> datetime:
+        """The earliest instant the event can have happened."""
+        return self.at if self.earliest is None else self.earliest
+
+
+#: How :func:`label_samples` reads an event's time. ``"latest"``: at ``at``,
+#: the source's convention (an upper bound on the lead; the retrospective
+#: use, rain thresholds). ``"interval"``: over ``[first, at]``, so a case is
+#: only one the event surely follows (prospective validation).
+type Timing = Literal["latest", "interval"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,8 +160,12 @@ class Labelled[I]:
     #: ``True`` a case, ``False`` a control, ``None`` nobody looked.
     label: bool | None
     #: Hours from the sample to the first event in its cell; ``None`` for no case.
+    #: With ``timing="interval"`` the lower bound: from the event's ``first``.
     lead_hours: float | None = None
     event_id: str | None = None
+    #: With ``timing="interval"``, the label is ``None`` because an event's
+    #: interval only overlaps the horizon: it may or may not be a case.
+    ambiguous: bool = False
 
 
 def _aware(when: datetime, what: str) -> None:
@@ -152,6 +179,7 @@ def label_samples[I](
     *,
     horizon: timedelta,
     observed: Iterable[Observed] | None = None,
+    timing: Timing = "latest",
 ) -> list[Labelled[I]]:
     """Each sample with its label: an event in its cell in ``(at, at + horizon]``?
 
@@ -161,16 +189,34 @@ def label_samples[I](
     ``observed`` a sample is a control only when one of its cell's windows
     holds its whole horizon; otherwise it is *not observed* (``None``). An
     event at the sample's own instant is not ahead of it and does not count.
+
+    With ``timing="interval"`` (#63) an event is its interval ``[first, at]``.
+    A case is a sample the event surely follows within the horizon
+    (``first > s.at`` and ``at <= s.at + horizon``), with the lead from
+    ``first``: the lead it surely had. A sample whose horizon an event's
+    interval only overlaps is neither: label ``None`` and ``ambiguous``. It is
+    never counted as a control. Exact events give the same labels in both
+    modes.
     """
     if horizon <= timedelta(0):
         raise ValueError(f"horizon must be positive, got {horizon}")
+    if timing not in ("latest", "interval"):
+        raise ValueError(f"timing must be 'latest' or 'interval', got {timing!r}")
     by_cell: dict[str, list[tuple[datetime, str]]] = {}
+    spans: dict[str, list[tuple[datetime, datetime, str]]] = {}
     for e in events:
         _aware(e.at, f"event {e.id}")
+        if e.earliest is not None:
+            _aware(e.earliest, f"event {e.id}")
+            if e.earliest > e.at:
+                raise ValueError(f"event {e.id}: earliest {e.earliest} after at {e.at}")
         for cell in e.cells:
             by_cell.setdefault(cell, []).append((e.at, e.id))
+            spans.setdefault(cell, []).append((e.first, e.at, e.id))
     for found in by_cell.values():
         found.sort()
+    for found_spans in spans.values():
+        found_spans.sort()
     looked: dict[str, list[Observed]] | None = None
     if observed is not None:
         looked = {}
@@ -180,6 +226,20 @@ def label_samples[I](
     out: list[Labelled[I]] = []
     for s in samples:
         _aware(s.at, f"sample {s.cell_id}")
+        if timing == "interval":
+            end = s.at + horizon
+            sure = [
+                (first, eid)
+                for first, last, eid in spans.get(s.cell_id, ())
+                if first > s.at and last <= end
+            ]
+            if sure:
+                first, eid = min(sure)
+                out.append(Labelled(s, True, (first - s.at).total_seconds() / 3600.0, eid))
+                continue
+            if any(last > s.at and first <= end for first, last, _ in spans.get(s.cell_id, ())):
+                out.append(Labelled(s, None, ambiguous=True))
+                continue
         found = by_cell.get(s.cell_id, [])
         i = bisect.bisect_right(found, s.at, key=lambda pair: pair[0])
         if i < len(found) and found[i][0] <= s.at + horizon:
@@ -316,8 +376,10 @@ class Report:
     #: Warn at ``score >= cutoff``; ``inf`` warns nothing.
     cutoff: float
     #: ``"train"``: chosen before the test. ``"test"``: no train sample had a
-    #: score, and the cutoff was chosen on the test itself (in sample).
-    cutoff_from: Literal["train", "test"]
+    #: score, and the cutoff was chosen on the test itself (in sample): an
+    #: exploratory result, never promotable. ``"none"``: strict mode with no
+    #: scored train sample, the cutoff is ``inf`` and the test is not evaluable.
+    cutoff_from: Literal["train", "test", "none"]
     train: Scores
     test: Scores
     #: The test cases of each lead band against every test control.
@@ -330,6 +392,14 @@ class Report:
     not_scored: int
     #: Train samples whose horizon reached past ``split_at``.
     embargoed: int
+    #: Built with ``strict=True``: budget ``floor(load * n)``, never on the test.
+    strict: bool = False
+    #: In strict mode, the budget the cutoff was chosen at, on the train.
+    budget: BudgetCutoff | None = None
+    #: How event times were read (:data:`Timing`).
+    timing: Timing = "latest"
+    #: With ``timing="interval"``: samples an event's interval only overlapped.
+    ambiguous: int = 0
 
 
 def _band_name(lo: float, hi: float) -> str:
@@ -349,6 +419,8 @@ def backtest[I](
     observed: Iterable[Observed] | None = None,
     lead_bands: Sequence[tuple[float, float]] = DEFAULT_LEAD_BANDS,
     probabilistic: bool = False,
+    strict: bool = False,
+    timing: Timing = "latest",
 ) -> Report:
     """Score the samples of ``[start, end)``, label them, split them at ``split_at``, measure.
 
@@ -358,6 +430,16 @@ def backtest[I](
     ``load`` is the ``carico_riferimento`` of the calibration's
     ``BacktestTargets`` when it has one. Without a scored train sample the
     cutoff is chosen on the test, and :attr:`Report.cutoff_from` says so.
+
+    ``strict=True`` is the protocol of Limen #826: the cutoff is
+    :func:`~limen_core.verification.strict_cutoff` on the train (``floor``,
+    never above ``load``), and without a scored train sample it is ``inf``
+    with ``cutoff_from="none"``: the test is never used to choose it.
+    :func:`eligibility` says whether such a report can be promoted.
+
+    ``timing`` is passed to :func:`label_samples`: ``"interval"`` keeps the
+    samples an event's interval only overlaps out of both cases and controls,
+    and counts them in :attr:`Report.ambiguous`.
     """
     for when, what in ((start, "start"), (end, "end"), (split_at, "split_at")):
         _aware(when, what)
@@ -370,9 +452,10 @@ def backtest[I](
             raise ValueError(f"lead band ({lo}, {hi}) must have 0 <= lo < hi")
 
     within = [s for s in samples if start <= s.at < end]
-    labelled = label_samples(within, events, horizon=horizon, observed=observed)
+    labelled = label_samples(within, events, horizon=horizon, observed=observed, timing=timing)
     known = [x for x in labelled if x.label is not None]
-    not_observed = len(labelled) - len(known)
+    ambiguous = sum(x.ambiguous for x in labelled)
+    not_observed = len(labelled) - len(known) - ambiguous
     raw = list(scorer([x.sample.inputs for x in known])) if known else []
     if len(raw) != len(known):
         raise ValueError(f"the scorer returned {len(raw)} scores for {len(known)} samples")
@@ -392,8 +475,14 @@ def backtest[I](
         return [_Row(score_of[id(x)], bool(x.label), x.lead_hours, x.sample.strata) for x in group]
 
     train, test = rows(train_l), rows(test_l)
-    cutoff_from: Literal["train", "test"] = "train" if train else "test"
-    cutoff = cutoff_at_most([[r.score for r in (train or test)]], load)
+    budget: BudgetCutoff | None = None
+    cutoff_from: Literal["train", "test", "none"]
+    if strict:
+        budget = strict_cutoff([[r.score for r in train]], load, unit="sample")
+        cutoff, cutoff_from = budget.cutoff, ("train" if train else "none")
+    else:
+        cutoff_from = "train" if train else "test"
+        cutoff = cutoff_at_most([[r.score for r in (train or test)]], load)
 
     def scores(name: str, group: Sequence[_Row]) -> Scores:
         return measure(
@@ -435,6 +524,10 @@ def backtest[I](
         not_observed=not_observed,
         not_scored=not_scored,
         embargoed=embargoed,
+        strict=strict,
+        budget=budget,
+        timing=timing,
+        ambiguous=ambiguous,
     )
 
 
@@ -459,6 +552,67 @@ def check(report: Report, targets: BacktestTargets) -> dict[str, bool | None]:
         "lead_time": at_least(t.mean_lead_hours, targets.lead_time_hours_min),
         "discrimination": at_least(t.discrimination, targets.discriminazione_min),
     }
+
+
+@dataclass(frozen=True, slots=True)
+class Eligibility:
+    """Whether a report may support a promotion, check by check.
+
+    Each check is ``True`` (passed), ``False`` (failed) or ``None`` (not
+    measurable). ``promotable`` is ``True`` only when every check passed: a
+    check with no result is not a pass. ``reasons`` names every check that
+    did not pass.
+    """
+
+    checks: Mapping[str, bool | None]
+    reasons: tuple[str, ...]
+
+    @property
+    def promotable(self) -> bool:
+        return not self.reasons
+
+
+def eligibility(
+    report: Report,
+    targets: BacktestTargets | None = None,
+    *,
+    max_test_load: float | None = None,
+    min_coverage: float | None = None,
+) -> Eligibility:
+    """The checks a report must pass before its gates can mean anything.
+
+    - ``strict``: built with ``strict=True``;
+    - ``independent_cutoff``: the cutoff was chosen on the train;
+    - ``test_load``: the test fired at most ``max_test_load`` of its samples
+      (the report's ``target_load`` when not given);
+    - ``coverage``: the scored samples over the labelled ones, at least
+      ``min_coverage`` when given (missingness is the rest);
+    - the gates of :func:`check` against ``targets``, when given: a gate
+      that is not a target is left out, a gate with no measure is ``None``.
+    """
+    t = report.test
+    ceiling = report.target_load if max_test_load is None else max_test_load
+    labelled = t.cases + t.controls + report.train.cases + report.train.controls
+    labelled += report.embargoed + report.not_scored
+    coverage = (labelled - report.not_scored) / labelled if labelled else None
+    checks: dict[str, bool | None] = {
+        "strict": report.strict,
+        "independent_cutoff": report.cutoff_from == "train",
+        "test_load": None if t.load is None else t.load <= ceiling,
+    }
+    if min_coverage is not None:
+        checks["coverage"] = None if coverage is None else coverage >= min_coverage
+    if targets is not None:
+        gates = {
+            "hit_rate": targets.hit_rate_min,
+            "false_alarm_ratio": targets.far_max,
+            "lead_time": targets.lead_time_hours_min,
+            "discrimination": targets.discriminazione_min,
+        }
+        result = check(report, targets)
+        checks.update({k: result[k] for k, target in gates.items() if target is not None})
+    reasons = tuple(k for k, v in checks.items() if v is not True)
+    return Eligibility(checks, reasons)
 
 
 # --------------------------------------------------------------------------- strata
@@ -530,6 +684,17 @@ class _TriggerLike(Protocol):
     def rain_only(self) -> bool: ...
 
 
+_ROME = ZoneInfo("Europe/Rome")
+
+
+def _idrogeo_earliest(landslide: _DatedLike) -> datetime | None:
+    """The start of the first day in Rome, when only the day is known; ``None`` with a time."""
+    if landslide.time:
+        return None
+    day = landslide.start
+    return datetime(day.year, day.month, day.day, tzinfo=_ROME).astimezone(UTC)
+
+
 def _idrogeo_instant(landslide: _DatedLike) -> datetime:
     from ispra_idrogeo.dated import instant_utc
 
@@ -559,7 +724,10 @@ def landslide_events(
     The instant is the convention of the family (``instant_utc``: the time in
     Rome, or the end of the day): the latest moment the landslide can have
     happened, so a lead time read from it is an upper bound. Needs the
-    ``idrogeo`` extra unless ``instant`` is given.
+    ``idrogeo`` extra unless ``instant`` is given. A record with no time also
+    carries ``earliest``, midnight in Rome of its first day: the interval
+    :func:`label_samples` reads with ``timing="interval"`` (#63). A record
+    with a time is exact.
     """
     when = instant or _idrogeo_instant
     out: list[Event] = []
@@ -575,7 +743,16 @@ def landslide_events(
         cell = cell_of(ls.lon, ls.lat)
         if cell is None:
             continue
-        out.append(Event(f"{ls.source}:{ls.id}", "landslide", when(ls), (cell,), ls.source))
+        out.append(
+            Event(
+                f"{ls.source}:{ls.id}",
+                "landslide",
+                when(ls),
+                (cell,),
+                ls.source,
+                earliest=_idrogeo_earliest(ls),
+            )
+        )
     return out
 
 
@@ -653,7 +830,8 @@ def perimeter_events(
 
     ``cells_of(geometry)`` gives the cells a GeoJSON geometry touches. A
     perimeter with no date is left out. The instant is the end of its day
-    (UTC), the latest moment the fire can have started, as for landslides.
+    (UTC), the latest moment the fire can have started, as for landslides;
+    ``earliest`` is the start of that day (UTC), for ``timing="interval"``.
     """
     out: list[Event] = []
     for p in perimeters:
@@ -668,6 +846,7 @@ def perimeter_events(
                     _end_of_day_utc(p.fire_date),
                     cells,
                     "effis",
+                    earliest=datetime.combine(p.fire_date, time(), tzinfo=UTC),
                 )
             )
     return out
@@ -679,7 +858,8 @@ def detection_events(
     """FIRMS vegetation-fire detections (:func:`limen_core.wildfire.detection_of`), as events.
 
     Only type 0 (a vegetation fire) counts. One event per detection, at the
-    end of its UTC day (FIRMS gives the day; the hour is not kept here).
+    end of its UTC day (FIRMS gives the day; the hour is not kept here),
+    with ``earliest`` the start of that day.
     """
     out: list[Event] = []
     for d in detections:
@@ -695,6 +875,7 @@ def detection_events(
                 _end_of_day_utc(d.day),
                 (cell,),
                 "firms",
+                earliest=datetime.combine(d.day, time(), tzinfo=UTC),
             )
         )
     return out
@@ -704,6 +885,7 @@ __all__ = [
     "BASIN_EDGES_KM2",
     "DEFAULT_LEAD_BANDS",
     "UNKNOWN",
+    "Eligibility",
     "Event",
     "Labelled",
     "Observed",
@@ -711,10 +893,12 @@ __all__ = [
     "Sample",
     "Scorer",
     "Scores",
+    "Timing",
     "backtest",
     "basin_stratum",
     "check",
     "detection_events",
+    "eligibility",
     "ems_events",
     "ems_observed",
     "engine_scorer",
