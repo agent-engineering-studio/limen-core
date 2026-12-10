@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-10
+
+### Changed
+
+- Flood engine (Limen #713): observed radar rain with neither the forecast
+  for the rest of the window nor a whole-window forecast is a lower bound,
+  and it can only reassure when it is low. When the observed rain alone
+  reaches the cell's pluvial threshold (the one `soglie_pioggia` already
+  gives the trigger), the rain is measured again: `rain_mm` is the observed
+  rain (plus the nowcast, when its block is on), the trigger is computed from
+  it as before 0.17.1, `segnali()["pioggia"]` is true and the new
+  `FloodBreakdown.rain_lower_bound` is true. Below the threshold it stays not
+  measured, as in 0.17.1. `rain_lower_bound` enters `factors_payload()` only
+  when true, so complete readings are byte-identical.
+
 ## [0.17.1] - 2026-12-10
 
 ### Fixed

@@ -932,6 +932,10 @@ class FloodBreakdown(HazardBreakdown):
     #: La pioggia confrontata con la soglia: la prevista sull'intera finestra,
     #: o l'osservata più la prevista sul resto quando è maggiore (#199).
     rain_mm: float | None = None
+    #: Vero quando `rain_mm` è un limite inferiore: l'osservata del radar senza
+    #: la prevista sul resto della finestra, tenuta perché raggiunge già la
+    #: soglia (Limen #713). La pioggia vera è almeno questa.
+    rain_lower_bound: bool = False
     #: La cumulata misurata dal radar DPC sulla cella, mm. ``None`` = nessun
     #: fotogramma utilizzabile, non «asciutto».
     rain_observed_mm: float | None = None
@@ -991,6 +995,8 @@ class FloodBreakdown(HazardBreakdown):
                 for k, v in (
                     ("rain_observed_years", self.rain_observed_years),
                     ("rain_ahead_mm", self.rain_ahead_mm),
+                    # Limen #713: solo quando la pioggia è un limite inferiore.
+                    ("rain_lower_bound", self.rain_lower_bound or None),
                     # #26: only with the GloFAS blocks on.
                     ("fluvial_unweighted", self.fluvial_unweighted),
                     ("fluvial_hold_back", self.fluvial_hold_back),

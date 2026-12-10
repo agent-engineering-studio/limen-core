@@ -98,17 +98,22 @@ class FloodScoringEngine(ScoringEngine[FloodBreakdown]):
         oss = t.pluvial.observed
         avanti = dyn.flood_rain_ahead_mm if oss is not None and oss.nowcast is not None else None
         # Senza la prevista sul resto (un'ora mancante in quelle ore, Limen #990)
-        # l'osservata più il nowcast è una cumulata parziale: il nowcast copre
-        # solo i prossimi minuti. Accanto a una prevista sull'intera finestra
-        # vale come limite inferiore; da sola non è una lettura della finestra,
-        # e la pioggia resta non misurata invece di valere l'osservata e basta.
-        if dyn.flood_rain_observed_mm is not None and (
-            dyn.flood_rain_head_mm is not None or rain is not None
-        ):
-            resto = max(dyn.flood_rain_head_mm or 0.0, avanti or 0.0)
-            rain = max(rain or 0.0, dyn.flood_rain_observed_mm + resto)
-
+        # né una sull'intera finestra, l'osservata più il nowcast è una
+        # cumulata parziale: il nowcast copre solo i prossimi minuti. È un
+        # limite inferiore, che può rassicurare solo quando è basso: se
+        # l'osservata da sola raggiunge già la soglia la pioggia è misurata
+        # (un nubifragio visto dal radar non si perde con Open-Meteo giù),
+        # altrimenti resta non misurata invece di valere «osservata + 0».
         soglie = soglie_pioggia(t.pluvial, dyn.flood_rain_quantiles)
+        limite_inferiore = False
+        osservata = dyn.flood_rain_observed_mm
+        if osservata is not None:
+            completa = dyn.flood_rain_head_mm is not None or rain is not None
+            limite_inferiore = not completa and osservata >= soglie[0]
+            if completa or limite_inferiore:
+                resto = max(dyn.flood_rain_head_mm or 0.0, avanti or 0.0)
+                rain = max(rain or 0.0, osservata + resto)
+
         pluvial = pluvial_trigger(
             rain,
             soil_moisture=dyn.soil_moisture_0_7,
@@ -170,6 +175,7 @@ class FloodScoringEngine(ScoringEngine[FloodBreakdown]):
                 mapped=static.flood_hazard_norm is not None,
                 discharge_ratio=dyn.river_discharge_ratio,
                 rain_mm=rain,
+                rain_lower_bound=limite_inferiore,
                 rain_observed_mm=dyn.flood_rain_observed_mm,
                 rain_observed_years=dyn.flood_rain_observed_years,
                 rain_ahead_mm=dyn.flood_rain_ahead_mm,
