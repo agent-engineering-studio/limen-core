@@ -97,7 +97,14 @@ class FloodScoringEngine(ScoringEngine[FloodBreakdown]):
         rain = dyn.flood_forecast_rain_72h_mm
         oss = t.pluvial.observed
         avanti = dyn.flood_rain_ahead_mm if oss is not None and oss.nowcast is not None else None
-        if dyn.flood_rain_observed_mm is not None:
+        # Senza la prevista sul resto (un'ora mancante in quelle ore, Limen #990)
+        # l'osservata più il nowcast è una cumulata parziale: il nowcast copre
+        # solo i prossimi minuti. Accanto a una prevista sull'intera finestra
+        # vale come limite inferiore; da sola non è una lettura della finestra,
+        # e la pioggia resta non misurata invece di valere l'osservata e basta.
+        if dyn.flood_rain_observed_mm is not None and (
+            dyn.flood_rain_head_mm is not None or rain is not None
+        ):
             resto = max(dyn.flood_rain_head_mm or 0.0, avanti or 0.0)
             rain = max(rain or 0.0, dyn.flood_rain_observed_mm + resto)
 

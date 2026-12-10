@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-10
+
+### Fixed
+
+- Flood engine: observed radar rain with no forecast for the rest of the
+  window (`flood_rain_head_mm` `None`, an hour missing in those hours, Limen
+  #990, #713) and no whole-window forecast is no longer merged as `observed +
+  0`. The total is partial, so the pluvial rain stays not measured
+  (`rain_mm` `None`, `segnali()["pioggia"]` false) instead of reading as a
+  complete window. The nowcast only covers the next minutes and does not fill
+  the gap. With a whole-window forecast, or with the remainder, the merge is
+  unchanged.
+
 ### Changed
 
 - `dpc-radar` 0.9.1 in the lock (the constraint `~=0.9.0` already allows it):
