@@ -283,28 +283,79 @@ def test_the_merge_never_goes_below_the_whole_window_forecast() -> None:
 
 
 @pytest.mark.parametrize("nowcast", [None, NOWCAST])
-def test_observed_without_the_remainder_is_not_measured(nowcast: NowcastBlock | None) -> None:
+def test_low_observed_without_the_remainder_is_not_measured(nowcast: NowcastBlock | None) -> None:
     # Limen #990: an hour missing in the remainder makes both the window and
-    # the remainder None. The observed rain alone (or plus the next minutes of
-    # nowcast) is a partial total, not a reading of the window.
-    engine = FloodScoringEngine(_with_observed(_flood_t(), nowcast=nowcast))
-    gap = engine.score(_flood(flood_rain_observed_mm=80.0, flood_rain_ahead_mm=20.0))
+    # the remainder None. Below the threshold the observed rain (or plus the
+    # next minutes of nowcast) is a partial total that could only reassure.
+    t = _with_observed(_flood_t(), nowcast=nowcast)
+    engine = FloodScoringEngine(t)
+    sotto = t.pluvial.threshold_mm * 0.9
+    gap = engine.score(_flood(flood_rain_observed_mm=sotto, flood_rain_ahead_mm=20.0))
     assert gap.breakdown.rain_mm is None
+    assert gap.breakdown.rain_lower_bound is False
     assert gap.breakdown.pluvial == 0.0
     assert not gap.breakdown.measured()
     assert gap.breakdown.segnali()["pioggia"] is False
     # The observed rain stays in the breakdown, for the record; the score is the dry one.
-    assert gap.breakdown.rain_observed_mm == 80.0
+    assert gap.breakdown.rain_observed_mm == sotto
     assert gap.score == engine.score(_flood()).score
+    assert "rain_lower_bound" not in gap.breakdown.factors_payload()
 
 
-def test_observed_without_the_remainder_keeps_the_river() -> None:
-    engine = FloodScoringEngine(_flood_t())
-    gap = engine.score(_flood(flood_rain_observed_mm=80.0, river_discharge_ratio=1.0))
+@pytest.mark.parametrize("nowcast", [None, NOWCAST])
+@pytest.mark.parametrize("ratio", [0.0, 2.0])
+def test_observed_at_the_threshold_is_a_measured_lower_bound(
+    nowcast: NowcastBlock | None, ratio: float
+) -> None:
+    # Limen #713: a downpour the radar really measured is never lost, Open-Meteo
+    # down or not. The observed rain is a lower bound: the window had at least that.
+    t = _with_observed(_flood_t(), nowcast=nowcast)
+    engine = FloodScoringEngine(t)
+    oltre = t.pluvial.threshold_mm * 2.0
+    ahead = 20.0 if nowcast is not None else 0.0
+    got = engine.score(
+        _flood(
+            flood_rain_observed_mm=oltre,
+            flood_rain_ahead_mm=20.0,
+            river_discharge_ratio=ratio,
+        )
+    )
+    b = got.breakdown
+    assert b.rain_mm == oltre + ahead
+    assert b.rain_lower_bound is True
+    assert b.measured()
+    assert b.segnali()["pioggia"] is True
+    assert b.factors_payload()["rain_lower_bound"] is True
+    # The trigger is the one the same millimetres give as a whole-window reading.
+    same = engine.score(
+        _flood(flood_forecast_rain_72h_mm=oltre + ahead, river_discharge_ratio=ratio)
+    )
+    assert b.pluvial == same.breakdown.pluvial > 0.0
+    assert got.score == same.score
+    # Exactly at the threshold it already counts.
+    soglia = engine.score(_flood(flood_rain_observed_mm=t.pluvial.threshold_mm))
+    assert soglia.breakdown.measured() and soglia.breakdown.rain_lower_bound
+
+
+def test_low_observed_without_the_remainder_keeps_the_river() -> None:
+    t = _flood_t()
+    engine = FloodScoringEngine(t)
+    sotto = t.pluvial.threshold_mm * 0.5
+    gap = engine.score(_flood(flood_rain_observed_mm=sotto, river_discharge_ratio=1.0))
     assert gap.breakdown.rain_mm is None
     assert gap.breakdown.measured()
     assert gap.breakdown.segnali()["pioggia"] is False
     assert gap.breakdown.segnali()["portata"] is True
+
+
+def test_the_lower_bound_flag_round_trips() -> None:
+    t = _flood_t()
+    b = (
+        FloodScoringEngine(t)
+        .score(_flood(flood_rain_observed_mm=t.pluvial.threshold_mm * 2.0))
+        .breakdown
+    )
+    assert type(b).from_factors(b.factors_payload()) == b
 
 
 @pytest.mark.parametrize("nowcast", [None, NOWCAST])
@@ -332,3 +383,5 @@ def test_complete_readings_are_unchanged(nowcast: NowcastBlock | None) -> None:
         assert got.breakdown.rain_mm == rain
         assert got == engine.score(_flood(**{**kw, "flood_forecast_rain_72h_mm": rain}))
         assert got.breakdown.measured()
+        assert got.breakdown.rain_lower_bound is False
+        assert "rain_lower_bound" not in got.breakdown.factors_payload()
