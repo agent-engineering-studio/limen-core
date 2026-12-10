@@ -277,3 +277,58 @@ def test_the_merge_never_goes_below_the_whole_window_forecast() -> None:
         )
     )
     assert merged.score == engine.score(_flood(flood_forecast_rain_72h_mm=90.0)).score
+
+
+# --------------------------------------------------------------------------- remainder with a gap
+
+
+@pytest.mark.parametrize("nowcast", [None, NOWCAST])
+def test_observed_without_the_remainder_is_not_measured(nowcast: NowcastBlock | None) -> None:
+    # Limen #990: an hour missing in the remainder makes both the window and
+    # the remainder None. The observed rain alone (or plus the next minutes of
+    # nowcast) is a partial total, not a reading of the window.
+    engine = FloodScoringEngine(_with_observed(_flood_t(), nowcast=nowcast))
+    gap = engine.score(_flood(flood_rain_observed_mm=80.0, flood_rain_ahead_mm=20.0))
+    assert gap.breakdown.rain_mm is None
+    assert gap.breakdown.pluvial == 0.0
+    assert not gap.breakdown.measured()
+    assert gap.breakdown.segnali()["pioggia"] is False
+    # The observed rain stays in the breakdown, for the record; the score is the dry one.
+    assert gap.breakdown.rain_observed_mm == 80.0
+    assert gap.score == engine.score(_flood()).score
+
+
+def test_observed_without_the_remainder_keeps_the_river() -> None:
+    engine = FloodScoringEngine(_flood_t())
+    gap = engine.score(_flood(flood_rain_observed_mm=80.0, river_discharge_ratio=1.0))
+    assert gap.breakdown.rain_mm is None
+    assert gap.breakdown.measured()
+    assert gap.breakdown.segnali()["pioggia"] is False
+    assert gap.breakdown.segnali()["portata"] is True
+
+
+@pytest.mark.parametrize("nowcast", [None, NOWCAST])
+def test_complete_readings_are_unchanged(nowcast: NowcastBlock | None) -> None:
+    # The merge as it was before the gap rule: max(window, observed + remainder).
+    engine = FloodScoringEngine(_with_observed(_flood_t(), nowcast=nowcast))
+    ahead = 30.0 if nowcast is not None else 0.0
+    cases: list[dict[str, float]] = [
+        {"flood_rain_observed_mm": 30.0, "flood_rain_head_mm": 10.0},
+        {"flood_forecast_rain_72h_mm": 20.0, "flood_rain_observed_mm": 30.0},
+        {
+            "flood_forecast_rain_72h_mm": 20.0,
+            "flood_rain_observed_mm": 30.0,
+            "flood_rain_head_mm": 10.0,
+            "flood_rain_ahead_mm": 30.0,
+        },
+        {"flood_forecast_rain_72h_mm": 90.0, "flood_rain_observed_mm": 10.0},
+    ]
+    for kw in cases:
+        got = engine.score(_flood(**kw))
+        resto = max(
+            kw.get("flood_rain_head_mm", 0.0), ahead if "flood_rain_ahead_mm" in kw else 0.0
+        )
+        rain = max(kw.get("flood_forecast_rain_72h_mm", 0.0), kw["flood_rain_observed_mm"] + resto)
+        assert got.breakdown.rain_mm == rain
+        assert got == engine.score(_flood(**{**kw, "flood_forecast_rain_72h_mm": rain}))
+        assert got.breakdown.measured()
