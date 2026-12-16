@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-16
+
+### Changed
+
+- rainfall-thresholds is accepted from 0.7.1 up to 0.8 (`>=0.7.1,<0.9`, it
+  was `~=0.7.1`), so Limen can take 0.8.0 and its TSS, ROC curve and
+  `best_cutoff`. limen-core uses none of them: nothing changes here, and the
+  tests pass on 0.8.0.
+
 ## [0.17.2] - 2026-12-10
 
 ### Changed
